@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,7 +9,7 @@ import {
   type PluginSkill,
 } from "@compforge/doctor-plugin";
 import { parse as parseYaml } from "yaml";
-import { parsePluginManifest, parsePluginRef, type PluginManifest } from "./manifest";
+import { PLUGIN_ID_PATTERN, parsePluginManifest, parsePluginRef, type PluginManifest } from "./manifest";
 import { validatePluginDefinition } from "./definition";
 
 interface PluginInstallReceipt {
@@ -21,7 +21,7 @@ interface PluginInstallReceipt {
 }
 
 export function pluginInstallRoot(): string {
-  return join(homedir(), ".doctor", "plugins");
+  return join(process.env.DOCTOR_HOME || join(homedir(), ".doctor"), "plugins");
 }
 
 export function installedPluginPath(ref: string, root = pluginInstallRoot()): string {
@@ -120,9 +120,51 @@ export function readActivePluginRef(installRoot = pluginInstallRoot()): string |
   return state.ref;
 }
 
-export async function loadActivePlugin(
-  installRoot = pluginInstallRoot(),
-): Promise<PluginDefinition | undefined> {
-  const ref = readActivePluginRef(installRoot);
-  return ref ? loadInstalledPlugin(ref, installRoot) : undefined;
+export interface PluginSelection {
+  plugin: PluginDefinition;
+  source: "injected" | "installed";
+  selectedBy: "profile" | "distribution" | "only";
+}
+
+/** One current version per installed product. Older Hosts kept a single cross-product pointer. */
+function installedRefs(root: string): Map<string, string> {
+  const refs = new Map<string, string>();
+  if (!existsSync(root)) return refs;
+  const legacy = readActivePluginRef(root);
+  if (legacy) refs.set(parsePluginRef(legacy).id, legacy);
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !PLUGIN_ID_PATTERN.test(entry.name)) continue;
+    const product = join(root, entry.name);
+    const current = readActivePluginRef(product);
+    if (current) {
+      if (parsePluginRef(current).id !== entry.name) throw new Error(`Invalid current Plugin ref for ${entry.name}`);
+      refs.set(entry.name, current);
+    } else if (!refs.has(entry.name)) {
+      // Retained legacy versions are still usable after a different product was activated.
+      const versions = readdirSync(product, { withFileTypes: true }).filter(v => v.isDirectory() && /^\d+\.\d+\.\d+$/.test(v.name) && existsSync(join(product, v.name, "plugin.json")))
+        .map(v => v.name).sort((a, b) => b.localeCompare(a, "en", { numeric: true }));
+      if (versions.length) refs.set(entry.name, `${entry.name}@${versions[0]}`);
+    }
+  }
+  return refs;
+}
+
+/** @spec An explicit profile selects a product for this invocation; selection never writes Host state. */
+export async function selectPlugin(embedded?: PluginDefinition, requested?: string, defaultRef?: string,
+  root = pluginInstallRoot()): Promise<PluginSelection | undefined> {
+  const defaultId = defaultRef ? parsePluginRef(defaultRef).id : embedded?.id;
+  const id = requested ?? defaultId;
+  const selectedBy = requested ? "profile" : "distribution";
+  if (embedded && id === embedded.id && (!defaultRef || defaultId !== id || defaultRef === `${id}@${embedded.version}`)) {
+    return { plugin: embedded, source: "injected", selectedBy };
+  }
+  if (defaultRef && id === defaultId) return { plugin: await loadInstalledPlugin(defaultRef, root), source: "installed", selectedBy };
+  const refs = installedRefs(root);
+  const available = [...new Set([...refs.keys(), ...(embedded ? [embedded.id] : [])])].sort();
+  if (!id && !available.length) return undefined;
+  if (!id && available.length > 1) throw new Error(`Set profile.plugin to one of: ${available.join(", ")}`);
+  const chosen = id ?? available[0]!;
+  const ref = refs.get(chosen);
+  if (!ref) throw new Error(`Plugin '${chosen}' is unavailable. Available plugins: ${available.join(", ") || "(none)"}`);
+  return { plugin: await loadInstalledPlugin(ref, root), source: "installed", selectedBy: requested ? "profile" : "only" };
 }

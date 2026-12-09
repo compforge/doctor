@@ -83,7 +83,7 @@ for (const variant of ["standalone", "composite", "invalid", "explicit", "trace-
       resolve: async () => ({ traceId: "trace-a", resolvedAs: "trace_id" }) })] : [])],
   }]) };
   const context = new CommandContext({ kubernetes: { kubeconfig: { kubeconfig, source: "flag" }, channel: { available: true, client: ok } } }, {
-    name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig }, log: { timePadding: "5m" } }, pluginConfig: {},
+    name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig }, log: { timePadding: "5m" } },
   }, { plugin });
   const pods = parsePods(JSON.stringify({ items: [{ metadata: { name: "pod-1", uid: "uid" }, spec: { containers: [{ name: "app" }] },
     status: { phase: "Running", containerStatuses: [{ name: "app", containerID: "current", restartCount: 0 }] } }] }), "test");

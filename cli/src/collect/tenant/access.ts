@@ -46,7 +46,6 @@ export async function openTenantDirectoryAccess(input: {
     : undefined;
   if (options.tenantDirectoryPort !== undefined) tenantDirectoryPort(options.tenantDirectoryPort, 1);
   const directory = discoverTenantDirectory(plugin.services, (service, extension) => openPluginContext(executor, kube, {
-    config: commandContext.profile.pluginConfig,
     databaseIdentity,
     service,
     endpoint: {

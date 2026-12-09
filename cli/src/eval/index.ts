@@ -185,7 +185,7 @@ export async function runEval(
   if (!kube) return { status: CommandStatus.Cancelled, artifacts: [] };
   const executor = createKubernetesExecutor(kube);
   const directory = discoverTenantDirectory(plugin.services, (service, extension) => openPluginContext(executor, kube.kubernetes, {
-    config: commandContext.profile.pluginConfig, service, endpoint: extension.endpoint, capability: extension,
+    service, endpoint: extension.endpoint, capability: extension,
     signal: commandContext.signal, clients: commandContext.clients,
   }), { commandContext });
   const command = await prepareRunnerCommand(provider.factory, cases, [], commandContext, directory, "Eval");
@@ -219,7 +219,7 @@ export async function runEval(
     kubeconfig: kube.kubernetes.kubeconfig,
     context: kube.kubernetes.context,
   }, {
-    command, config: commandContext.profile.pluginConfig,
+    command,
     service: provider.service,
     endpoint: provider.factory.endpoint,
     capability: provider.factory,

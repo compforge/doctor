@@ -18,7 +18,7 @@ export async function observeResource(context: CommandContext, provider: Resourc
   let managed: ReturnType<typeof createHostPluginContext> | undefined;
   try {
     return await withDeadline(context.signal, query.timeoutMs, async signal => {
-      const options = { service: provider.service, capability: operation, config: context.profile.pluginConfig,
+      const options = { service: provider.service, capability: operation,
         clients: context.clients, signal, databaseIdentity: db?.user ? { user: db.user, password: db.password ?? "" } : undefined };
       managed = target ? await openPluginContext(target.executor, target.kube.kubernetes, options) : createHostPluginContext(options);
       const result = await invokeOperation(operation, managed, query);

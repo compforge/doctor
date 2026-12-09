@@ -1,3 +1,5 @@
+import { commandOptionsWithSources } from "./option-sources";
+import { resolveWorkingProfile } from "./profile";
 import { serviceOption } from "./service-option";
 import { Option, type Command } from "commander";
 import type { PluginDefinition } from "@compforge/doctor-plugin";
@@ -7,7 +9,7 @@ import { runStandaloneCommand } from "./command";
 import { formatPluginDescription, formatServiceDescription, formatServiceSummary } from "./plugin-description";
 
 /** @spec Plugin displays identity, Service declarations and static caller relationships; Knowledge has its own command. */
-export function registerPluginInfo(command: Command, plugin?: PluginDefinition): void {
+export function registerPluginInfo(command: Command, plugin?: PluginDefinition, defaultRef?: string): void {
   command.description("查看 Plugin / Service 目录、诊断能力与上游关系，或安装/卸载 Plugin")
     .allowExcessArguments(false)
     .addOption(serviceOption("按逻辑 Service 名称展示诊断声明与上游关系"))
@@ -26,7 +28,8 @@ Plugin 目录：
 `)
     .action(async (opts: { format: "text" | "json" | "summary"; services?: readonly string[] }) => {
       await runStandaloneCommand("doctor plugin", async () => {
-        let plugins = await listPlugins(plugin);
+        const profile = resolveWorkingProfile(commandOptionsWithSources(command));
+        let plugins = await listPlugins(plugin, undefined, profile.profile.plugin, defaultRef);
         if (opts.services !== undefined) {
           for (const name of opts.services) {
             if (!plugins.some(item => item.services.some(service => service.name === name || service.aliases.includes(name)))) {
@@ -34,7 +37,7 @@ Plugin 目录：
             }
           }
           plugins = plugins.map(item => ({
-            id: item.id, version: item.version, source: item.source,
+            id: item.id, version: item.version, source: item.source, selectedBy: item.selectedBy,
             services: item.services.filter(service => opts.services!.some(name => service.name === name || service.aliases.includes(name))),
           })).filter(item => item.services.length > 0);
         }
@@ -50,7 +53,7 @@ Plugin 目录：
           return;
         }
         for (const item of plugins) {
-          writeOutput(`${item.id}@${item.version}${opts.format === "summary" ? "" : ` (${item.source})`}\n`);
+          writeOutput(`${item.id}@${item.version}${opts.format === "summary" ? "" : ` (${item.source})`} [${item.selectedBy}]\n`);
           if (opts.services === undefined) writeOutput(formatPluginDescription(item));
           if (item.services.length === 0) writeOutput("  (no declared Services)\n");
           for (const service of item.services) {
@@ -70,10 +73,10 @@ Plugin 目录：
 
 export async function runPluginInstall(archive: string): Promise<void> {
   const result = await installPlugin(archive);
-  writeOutput(`plugin: ${result.ref} (${result.installed ? "installed and loaded" : "already installed; loaded"})\n`);
+  writeOutput(`plugin: ${result.ref} (${result.installed ? "installed" : "already installed"})\n`);
 }
 
 export function runPluginUninstall(ref: string): void {
   uninstallPlugin(ref);
-  writeOutput(`plugin: ${ref} (unloaded and uninstalled)\n`);
+  writeOutput(`plugin: ${ref} (uninstalled)\n`);
 }

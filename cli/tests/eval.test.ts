@@ -193,7 +193,7 @@ test("Eval collects task-ID logs when the Plugin has no trace resolver", async (
   }]) };
   const command = new CommandContext({ kubernetes: { kubeconfig: { kubeconfig, source: "flag" }, channel: {
     available: true, client: { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 1, timedOut: false, command: [] },
-  } } }, { name: "test", configPath: "", value: { namespace: "test", readonly: true, kube: { kubeconfig_path: kubeconfig } }, pluginConfig: {} }, { plugin });
+  } } }, { name: "test", configPath: "", value: { namespace: "test", readonly: true, kube: { kubeconfig_path: kubeconfig } } }, { plugin });
   const executor = spyOn(KubectlExecutor.prototype, "run").mockImplementation(args => podDiscoveryExecutor([]).run(args));
   const logs = spyOn(logCommand, "run").mockResolvedValue({ status: CommandStatus.Ok, artifacts: [], output: { items: [] } });
   const traces = spyOn(traceCommand, "run").mockRejectedValue(new Error("unexpected trace"));

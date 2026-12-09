@@ -273,7 +273,6 @@ export async function resolveStoreProviderConfig(
       kubeconfig: collect.kubernetes.kubeconfig,
       context: collect.kubernetes.context,
     }, {
-      config: commandContext.profile.pluginConfig,
       service: plugin.services.find(service)!,
       capability: provider.extension,
       signal: commandContext.signal,

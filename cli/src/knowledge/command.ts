@@ -1,8 +1,10 @@
 import { Option, type Command } from "commander";
 import type { PluginDefinition } from "@compforge/doctor-plugin";
+import { commandOptionsWithSources } from "../app/option-sources";
+import { resolveWorkingProfile } from "../app/profile";
 import { runStandaloneCommand } from "../app/command";
 import { serviceOption } from "../app/service-option";
-import { loadActivePlugin } from "../plugin/loader";
+import { selectPlugin } from "../plugin/loader";
 import { writeOutput } from "../terminal/output";
 import { KNOWLEDGE_KINDS, knowledgeIndex, selectKnowledgeOwners, type KnowledgeKind } from "./catalog";
 import { lookupKnowledge, overviewKnowledge, overviewToText, readKnowledge } from "./read";
@@ -28,9 +30,10 @@ function output(value: unknown, text: () => string, options: Options): void {
   writeOutput(options.format === "json" ? `${JSON.stringify(value, null, 2)}\n` : `${text()}\n`);
 }
 
-/** Knowledge only organizes versioned Plugin/Service declarations; no profiles, clients or extensions run. */
-export function registerKnowledgeCommand(program: Command, injected?: PluginDefinition): void {
-  const plugin = () => injected ? Promise.resolve(injected) : loadActivePlugin();
+/** Knowledge only organizes versioned Plugin/Service declarations; target access is unnecessary. */
+export function registerKnowledgeCommand(program: Command, injected?: PluginDefinition, defaultRef?: string): void {
+  const plugin = async (command: Command) => (await selectPlugin(injected,
+    resolveWorkingProfile(commandOptionsWithSources(command)).profile.plugin, defaultRef))?.plugin;
   const knowledge = addOptions(program.command("knowledge")
     .description("查询产品或 Service 的静态知识：概念、流程、文章与词典")
     .allowExcessArguments(false)
@@ -56,7 +59,7 @@ AI 排查路径：先 search 定位知识，再 show 阅读必要正文；通过
 `;
     }));
   knowledge.action(async (_options, command: Command) => runStandaloneCommand("doctor knowledge", async () => {
-    const active = await plugin();
+    const active = await plugin(command);
     const options = optionsFor(command);
     const owners = selectKnowledgeOwners(active, options);
     const services = options.services === undefined ? active?.services.services.map(service => ({
@@ -71,7 +74,7 @@ AI 排查路径：先 search 定位知识，再 show 阅读必要正文；通过
     .addOption(new Option("--kind <kind>", "按知识种类过滤").choices([...KNOWLEDGE_KINDS]))
     .action(async (_options, command: Command) => runStandaloneCommand("doctor knowledge list", async () => {
       const options = optionsFor(command);
-      const owners = selectKnowledgeOwners(await plugin(), options).map(owner => knowledgeIndex(owner, options.kind));
+      const owners = selectKnowledgeOwners(await plugin(command), options).map(owner => knowledgeIndex(owner, options.kind));
       output({ owners }, () => owners.flatMap(owner => [owner.namespace,
         ...owner.items.map(item => `- ${item.ref} · ${item.title} — ${item.summary}`),
         ...(owner.items.length ? [] : ["No knowledge declared."])]).join("\n") || "No active Plugin.", options);
@@ -82,7 +85,7 @@ AI 排查路径：先 search 定位知识，再 show 阅读必要正文；通过
     .addHelpText("after", "\n按空白分词，不区分大小写，所有词都需命中同一对象或子项。结果含短片段与完整引用，可继续 knowledge show <ref>。\n")
     .action(async (query: string, _options, command: Command) => runStandaloneCommand("doctor knowledge search", async () => {
       const options = optionsFor(command);
-      const result = searchKnowledge(await plugin(), query, options);
+      const result = searchKnowledge(await plugin(command), query, options);
       output(result, () => result.matches.length
         ? result.matches.map(match => `- ${match.ref} · ${match.title}\n  ${match.snippet}`).join("\n")
         : `No knowledge matches '${result.query}'.`, options);
@@ -90,13 +93,13 @@ AI 排查路径：先 search 定位知识，再 show 阅读必要正文；通过
   addOptions(knowledge.command("show <ref>").description("展示知识对象或 Step / Section / Entry"))
     .action(async (ref: string, _options, command: Command) => runStandaloneCommand("doctor knowledge show", async () => {
       const options = optionsFor(command);
-      const { text, ...result } = readKnowledge(await plugin(), ref, options, options.format !== "json");
+      const { text, ...result } = readKnowledge(await plugin(command), ref, options, options.format !== "json");
       output(result, () => `${result.ref}\n\n${text}`, options);
     }));
   addOptions(knowledge.command("lookup <dictionary> [query]").description("列出词典，或按词条 ID、名称与别名查找"))
     .action(async (dictionary: string, query: string | undefined, _options, command: Command) => runStandaloneCommand("doctor knowledge lookup", async () => {
       const options = optionsFor(command);
-      const { text, ...result } = lookupKnowledge(await plugin(), dictionary, query, options, options.format !== "json");
+      const { text, ...result } = lookupKnowledge(await plugin(command), dictionary, query, options, options.format !== "json");
       output(result, () => text, options);
     }));
 }

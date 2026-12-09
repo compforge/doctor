@@ -35,7 +35,6 @@ export async function resolvePluginTraceRange(
     if (missing.length) throw new Error(`${service.name} capability 依赖未解析：${missing.map(item => item.id).join(", ")}`);
   }
   const context = await openPluginContext(executor, options.kube, {
-    config: options.commandContext.profile.pluginConfig,
     service,
     capability: extension,
     dependencies,

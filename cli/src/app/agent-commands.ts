@@ -49,11 +49,8 @@ export function prepareAgentCommands(
       const manifest = parseDistributionManifest(input);
       if (manifest.name !== name) throw new Error(`Agent command ${name} must use the same Distribution name`);
       const actualPlugin = plugin && `${plugin.id}@${plugin.version}`;
-      if (manifest.plugin !== actualPlugin) {
-        throw new Error(`Agent command ${name} requires the current Plugin ${actualPlugin ?? "none"}`);
-      }
       const json = join(root, `${name}.json`);
-      writeFileSync(json, `${JSON.stringify(manifest)}\n`, { mode: 0o600 });
+      writeFileSync(json, `${JSON.stringify({ ...manifest, plugin: actualPlugin })}\n`, { mode: 0o600 });
       const args = [
         ...doctorCommand,
         "--distribution", json,

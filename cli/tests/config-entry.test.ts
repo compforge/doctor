@@ -39,7 +39,7 @@ describe("empty configuration entry", () => {
     });
     expect(resolveWorkingProfileName({ config: "" })).toBe("");
     const context = prepareCommand({ config: "" }, false);
-    expect(context.profile.pluginConfig).toEqual({});
+    expect(context.profile.value.plugin).toBeUndefined();
     const options = commandOptions(context);
     expect(options.config).toBe("");
     expect(options.profile).toBeUndefined();

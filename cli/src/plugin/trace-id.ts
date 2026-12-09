@@ -107,7 +107,6 @@ export async function resolvePluginTraceIds(
           }
         }
         managed = await openPluginContext(executor, kube, {
-          config: opts.commandContext?.profile.pluginConfig,
           service: provider,
           endpoint: extension.endpoint,
           capability: extension,

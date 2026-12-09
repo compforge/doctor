@@ -1,7 +1,7 @@
 import { DOCTOR_CLI_VERSION } from "../app/version";
 import { DOCTOR_PLUGIN_API_VERSION } from "@compforge/doctor-plugin";
 
-const ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62})$/;
+export const PLUGIN_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,62})$/;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
 export interface PluginManifest {
@@ -34,7 +34,7 @@ export function parsePluginRef(ref: string): { id: string; version: string } {
   const separator = ref.lastIndexOf("@");
   const id = separator > 0 ? ref.slice(0, separator) : "";
   const version = separator > 0 ? ref.slice(separator + 1) : "";
-  if (!ID_PATTERN.test(id) || !VERSION_PATTERN.test(version)) {
+  if (!PLUGIN_ID_PATTERN.test(id) || !VERSION_PATTERN.test(version)) {
     throw new Error(`Plugin ref must be an exact id@x.y.z: ${ref}`);
   }
   return { id, version };
@@ -51,7 +51,7 @@ export function parsePluginManifest(raw: string): PluginManifest {
       + `Doctor supports ${DOCTOR_PLUGIN_API_VERSION}`,
     );
   }
-  if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) {
+  if (typeof value.id !== "string" || !PLUGIN_ID_PATTERN.test(value.id)) {
     throw new Error(`Invalid Plugin id: ${String(value.id)}`);
   }
   if (typeof value.version !== "string" || !VERSION_PATTERN.test(value.version)) {

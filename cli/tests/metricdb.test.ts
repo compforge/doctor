@@ -31,7 +31,7 @@ for (const kind of ["prometheus", "victoriametrics"] as const) test(`profile met
     return Response.json({status:"success",isPartial:partial,data:url.pathname.endsWith("query_range")
       ? {resultType:"matrix",result:[]} : {resultType:"vector",result:[]}});
   }});
-  const context = new CommandContext({}, {name:"fixture",configPath:"",pluginConfig:{},value:{readonly:true,
+  const context = new CommandContext({}, {name:"fixture",configPath:"",value:{readonly:true,
     metricdb:{url:server.url.toString(),kind,username:"doctor",password:"secret"}}});
   try {
     const source = await openMetricDB(context, context.profile.value.metricdb!).reader.connectQuery(context.signal);
@@ -76,7 +76,7 @@ test("scrape inspection uses the collector's credentials and preserves target ev
       droppedTargets: [{discoveredLabels}],
     }});
   }});
-  const context = new CommandContext({}, {name:"fixture",configPath:"",pluginConfig:{},value:{readonly:true,
+  const context = new CommandContext({}, {name:"fixture",configPath:"",value:{readonly:true,
     metricdb:{url:"http://unused.invalid",username:"query",password:"private",collector:{
       url:collector.url.toString(),username:"reader",password:"test",
     }}}});
@@ -98,7 +98,7 @@ test("scrape inspection uses the collector's credentials and preserves target ev
 });
 
 test("scrape evidence excludes a collector URL rejected for embedded credentials", async () => {
-  const context = new CommandContext({}, {name:"fixture",configPath:"",pluginConfig:{},value:{readonly:true,
+  const context = new CommandContext({}, {name:"fixture",configPath:"",value:{readonly:true,
     metricdb:{url:"http://metrics.invalid",collector:{url:"http://reader:fixture-secret@collector.invalid"}},
   }});
   try {
@@ -183,7 +183,7 @@ test("vmselect fallback verifies the writer, tenant and active service, and leav
   writeFileSync(kubeconfig,JSON.stringify({apiVersion:"v1",kind:"Config","current-context":"test",
     clusters:[{name:"k",cluster:{server:api.url.origin}}],contexts:[{name:"test",context:{cluster:"k",user:"user"}}],
     users:[{name:"user",user:{token:"test"}}]}));
-  const context = new CommandContext({}, {name:"test",configPath:"",pluginConfig:{},value:{readonly:true,
+  const context = new CommandContext({}, {name:"test",configPath:"",value:{readonly:true,
     metricdb:{url:query.url.origin + "/select/4/prometheus",username:"query",password:"private"}}});
   const client = openMetricDB(context, context.profile.value.metricdb!);
   const raw: import("../src/perf/scrape").RawScrape = {};

@@ -56,10 +56,10 @@ import { registerOverviewCommand } from "../overview/command";
 import type { CliFlags } from "../protocol";
 import { reportError } from "./error-report";
 import { runInit } from "./init";
-import { runProfile } from "./profile";
+import { resolveWorkingProfile, runProfile } from "./profile";
 import { configureProfileHelp } from "./profile-help";
 import { applyOptionDefaults } from "./command-defaults";
-import { loadActivePlugin, loadInstalledPlugin, installedPluginPath } from "../plugin";
+import { selectPlugin, installedPluginPath } from "../plugin";
 import { registerPluginInfo, runPluginInstall, runPluginUninstall } from "./plugin";
 import { registerKnowledgeCommand } from "../knowledge/command";
 import { runCommand, runStandaloneCommand } from "./command";
@@ -372,7 +372,7 @@ function withPerfOptions(cmd: CommandT): CommandT {
     .option("--request-timeout <seconds>", "单请求超时", "180")
     .option("--from <directory>", "从已有 Perf 产物离线生成报告")
     .option("--prometheus <url>", "外部 Prometheus/VM 地址；缺省读取 profile")
-    .option("--profile <name>", "从 profile 取 namespace / kubeconfig / Plugin config")
+    .option("--profile <name>", "从 profile 取 namespace / kubeconfig / Plugin")
     .addOption(deliveryFormatOption(["html", "bundle"], "--format <format>"))
     .option("-o, --output <path>", "HTML 产物目录或 Bundle 路径（默认 ./doctor-perf-<时间戳>）");
 }
@@ -384,14 +384,15 @@ function withEvalOptions(cmd: CommandT): CommandT {
     .option("--caseset <id>", "要执行的 canonical CaseSet；仅一个 CaseSet 时自动选择")
     .option("--cases <ids>", "逗号分隔的 Case ID；缺省执行 CaseSet 中全部 Case，每个执行一次")
     .option("--request-timeout <seconds>", "单个 Case 请求超时", "180")
-    .option("--profile <name>", "从 profile 取 namespace / kubeconfig / Plugin config")
+    .option("--profile <name>", "从 profile 取 namespace / kubeconfig / Plugin")
     .addOption(deliveryFormatOption(["html", "bundle"], "--format <format>"))
     .option("-o, --output <path>", "报告 basename/路径（未指定 format 时生成同名 .html 与 .tar.gz）");
 }
 
 /** @spec Release inspection reads local composition only, never a diagnostic target. */
-async function showVersion(distribution: Distribution): Promise<void> {
-  const activePlugin = distribution.plugin ?? await loadActivePlugin();
+async function showVersion(distribution: Distribution, command: Command, defaultRef?: string): Promise<void> {
+  const profile = resolveWorkingProfile(commandOptionsWithSources(command));
+  const activePlugin = (await selectPlugin(distribution.plugin, profile.profile.plugin, defaultRef))?.plugin;
   writeOutput(`${formatDoctorVersion(activePlugin, getDoctorHostInfo(), distribution)}\n`);
 }
 
@@ -403,9 +404,10 @@ async function showVersion(distribution: Distribution): Promise<void> {
 export function createDoctorProgram(
   distribution: Distribution = {},
   host: DoctorHostOptions = {},
+  defaultRef?: string,
 ): Command {
   const { plugin } = distribution;
-  const commandRuntime = { plugin, logLevel: distribution.logLevel };
+  const commandRuntime = { plugin, defaultRef, logLevel: distribution.logLevel };
   const program = new CliCommand();
   program
     .name(distribution.name ?? "doctor")
@@ -430,6 +432,7 @@ export function createDoctorProgram(
     .option("-y, --yes", "不询问，使用已解析的参数和默认值并确认所选操作；缺少必要参数时报错", false)
     .option("--no-yes", "关闭自动确认，允许交互终端补齐参数")
     .option("--config <path>", 'Doctor 配置路径（默认 ~/.doctor/config.yaml；空字符串禁用外部配置）')
+    .option("--profile <name>", "选择当前命令的 profile 和业务 Plugin")
     .option("--distribution <path>", "从 JSON 加载发行配置")
     .option("-n, --namespace <ns>", "目标 namespace（业务采集为业务 Service 所在 namespace，默认 default）")
     .option("--kubeconfig <path>", "Kubernetes 配置路径，优先于 profile；仅访问 Kubernetes 时使用")
@@ -488,15 +491,15 @@ export function createDoctorProgram(
   catalog
     .command("version")
     .description("显示发行版、Doctor Core、Plugin 与本机信息（离线）")
-    .action(() => showVersion(distribution));
+    .action((_opts, command) => showVersion(distribution, command, defaultRef));
 
-  registerKnowledgeCommand(catalog, plugin);
+  registerKnowledgeCommand(catalog, plugin, defaultRef);
 
   const pluginCommand = catalog.command("plugin");
-  registerPluginInfo(pluginCommand, plugin);
+  registerPluginInfo(pluginCommand, plugin, defaultRef);
   pluginCommand
     .command("install <archive>")
-    .description("安装并加载 Plugin 归档")
+    .description("安装 Plugin 归档")
     .action(runPluginInstall);
   pluginCommand
     .command("uninstall <ref>")
@@ -834,7 +837,7 @@ export function createDoctorProgram(
       return;
     }
     await withInteractionOptions(opts, () => runStandaloneCommand("doctor case", async () => {
-      const active = plugin ?? await loadActivePlugin();
+      const active = (await selectPlugin(plugin, resolveWorkingProfile(opts).profile.plugin, defaultRef))?.plugin;
       const owners = opts.services?.map(name => {
         const service = active?.services.find(name);
         if (!service) throw new Error(`Unknown Service: ${name}`);
@@ -1001,28 +1004,26 @@ export function createDoctorProgram(
 export async function main(embedded: Distribution = {}, host: DoctorHostOptions = {}) {
   const { path, argv } = extractDistributionArgument(process.argv);
   let distribution = embedded;
+  let defaultRef: string | undefined;
   if (path) {
-    const manifest = loadDistributionManifest(path);
-    // Help and release identity must remain available before installing a Plugin.
-    const presentationOnly = argv.length === 2 || argv.includes("--help") || argv.includes("-h")
-      || argv[2] === "help" || argv.includes("--version") || argv.includes("-V");
-    const plugin = manifest.plugin && !presentationOnly
-      ? embedded.plugin && `${embedded.plugin.id}@${embedded.plugin.version}` === manifest.plugin
-        ? embedded.plugin
-        : await loadInstalledPlugin(manifest.plugin)
-      : undefined;
-    const tenantHelp = argv.includes("tenant") && (argv.includes("--help") || argv.includes("-h") || argv.includes("help"));
-    const helpPlugin = tenantHelp && manifest.plugin && !plugin
-      ? embedded.plugin && `${embedded.plugin.id}@${embedded.plugin.version}` === manifest.plugin
-        ? embedded.plugin
-        : existsSync(installedPluginPath(manifest.plugin)) ? await loadInstalledPlugin(manifest.plugin) : undefined
-      : undefined;
-    distribution = { ...manifest, plugin: plugin ?? helpPlugin };
+    const { plugin: ref, ...manifest } = loadDistributionManifest(path);
+    defaultRef = ref;
+    distribution = { ...manifest, plugin: embedded.plugin };
   }
-  if (!path && !distribution.plugin && argv.includes("tenant") && (argv.includes("--help") || argv.includes("-h") || argv.includes("help"))) {
-    distribution = { ...distribution, plugin: await loadActivePlugin() };
+  // Commander renders Help synchronously. Resolve only the dynamic tenant catalog ahead of parsing.
+  if (argv.includes("tenant") && (argv.includes("--help") || argv.includes("-h") || argv.includes("help"))) {
+    const flags = new Command().allowUnknownOption().option("--config <path>").option("--profile <name>");
+    flags.parseOptions(argv.slice(2));
+    const opts = flags.opts();
+    const config = opts.config ?? distribution.optionDefaults?.config;
+    const requested = resolveWorkingProfile({ config, profile: opts.profile }).profile.plugin;
+    if (requested || !defaultRef || existsSync(installedPluginPath(defaultRef)) || defaultRef === `${embedded.plugin?.id}@${embedded.plugin?.version}`) {
+      distribution = { ...distribution, plugin: (await selectPlugin(embedded.plugin, requested, defaultRef))?.plugin };
+    } else {
+      distribution = { ...distribution, plugin: undefined };
+    }
   }
-  const program = createDoctorProgram(distribution, host);
+  const program = createDoctorProgram(distribution, host, defaultRef);
 
   if (argv.length === 2) {
     program.outputHelp();

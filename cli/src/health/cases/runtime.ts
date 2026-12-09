@@ -17,7 +17,7 @@ export function casePrepareActions(context: CommandContext, executor: Executor,
   const invoke = createPluginOperationInvoker(context, executor, kubernetes);
   const directory = discoverTenantDirectory(context.plugin.services, (service, extension) =>
     openPluginContext(executor, kubernetes, {
-      config: context.profile.pluginConfig, service, endpoint: extension.endpoint, capability: extension,
+      service, endpoint: extension.endpoint, capability: extension,
       signal: context.signal, clients: context.clients,
     }), { commandContext: context });
   return {

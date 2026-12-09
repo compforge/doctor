@@ -101,7 +101,7 @@ test("Explicit kubeconfig chooses Environment even when profile kubeconfig is in
       name: "saved", configPath: "", value: {
         readonly: true,
         kube: { kubeconfig_path: "/does-not-exist/profile-kubeconfig" }
-      }, pluginConfig: {}
+      }
     };
     expect(resolveCollectKubeconfig({ kubeconfig: selected }, profile))
       .toEqual({ kubeconfig: selected, source: "flag" });

@@ -71,7 +71,7 @@ test("Health fills one identity for multiple producers, with tenant-scoped user 
     expect(await first).toEqual({ tenantId: tenant.id, userId: user.id });
     expect(await second).toEqual(await first);
     expect([tenants, users]).toEqual([1, 1]);
-    expect(context.profile.pluginConfig).toEqual({});
+    expect(context.profile.value.plugin).toBeUndefined();
   } finally { await context.disposeClients(); }
 });
 

@@ -2,12 +2,12 @@ import { allRequestWorkloads } from "@compforge/doctor-plugin";
 import { inspectExtension, traceExtension } from "../../packages/plugin/tests/extension-fixture";
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildPluginArchive } from "../../packages/plugin/scripts/pack";
 import examplePackage from "../../plugins/example/package.json" with { type: "json" };
-import { installPlugin, listPlugins } from "../src/plugin";
+import { installPlugin, listPlugins, selectPlugin } from "../src/plugin";
 
 const roots: string[] = [];
 function temporaryRoot(): string {
@@ -50,7 +50,7 @@ describe("Plugin discovery", () => {
     writeFileSync(join(root, "active.json"), "invalid host state");
     const result = await listPlugins(injected, root);
     expect(result).toEqual([{
-      id: "discovery-test", version: "1.0.0", source: "injected",
+      id: "discovery-test", version: "1.0.0", source: "injected", selectedBy: "distribution",
       services: [{
         name: "api", aliases: [], detectors: [], extensions: [{ id: "request-workloads", kind: "request.workloads" }, { id: "trace.resolve", kind: "trace.resolve" }, { id: "inspect", kind: "data.id" }],
         details: {
@@ -82,6 +82,34 @@ describe("Plugin discovery", () => {
     }]);
   });
 
+  test("two CLI invocations independently select their profile's catalog", async () => {
+    const root = temporaryRoot();
+    const installRoot = join(root, "plugins");
+    await installPlugin(await buildPluginArchive(resolve(import.meta.dir, "../../plugins/example"), join(root, "dist")), installRoot);
+    const config = join(root, "config.yaml");
+    writeFileSync(config, "profiles:\n  primary: {}\n  secondary: {plugin: example}\n  missing: {plugin: absent}\n");
+    const run = async (...args: string[]) => {
+      const proc = Bun.spawn([process.execPath, "run", resolve(import.meta.dir, "fixtures/plugin-cli.ts"), ...args], {
+        env: { ...process.env, DOCTOR_CONFIG: config, DOCTOR_HOME: root, DOCTOR_PROFILE: "" }, stdout: "pipe", stderr: "pipe",
+      });
+      const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+      return { code, stdout, stderr };
+    };
+    const [primary, secondary, knowledge, missing] = await Promise.all([
+      run("plugin", "--profile", "primary", "-f", "json"), run("plugin", "--profile", "secondary", "-f", "json"),
+      run("knowledge", "lookup", "errors", "QUEUE_BUSY", "--profile", "secondary", "-f", "json"),
+      run("data", "unknown", "--profile", "missing"),
+    ]);
+    expect(JSON.parse(primary.stdout).plugins[0]).toMatchObject({ id: "test", selectedBy: "distribution" });
+    expect(JSON.parse(secondary.stdout).plugins[0]).toMatchObject({ id: "example", selectedBy: "profile" });
+    expect(JSON.parse(knowledge.stdout).entries[0].entry.id).toBe("QUEUE_BUSY");
+    expect(missing.code).not.toBe(0);
+    expect(missing.stderr).toContain("Plugin 'absent' is unavailable");
+    expect((await selectPlugin(undefined, undefined, undefined, installRoot))?.selectedBy).toBe("only");
+    mkdirSync(join(installRoot, "another", "1.0.0"), { recursive: true });
+    writeFileSync(join(installRoot, "another", "1.0.0", "plugin.json"), "{}");
+    await expect(selectPlugin(undefined, undefined, undefined, installRoot)).rejects.toThrow("Set profile.plugin");
+  });
   test("broken active state is an error rather than an empty catalog", async () => {
     const root = temporaryRoot();
     writeFileSync(join(root, "active.json"), JSON.stringify({ schemaVersion: 1, ref: "missing@1.0.0" }));
@@ -92,7 +120,7 @@ describe("Plugin discovery", () => {
 describe("doctor plugin CLI", () => {
   function run(...args: string[]) {
     const root = temporaryRoot();
-    writeFileSync(join(root, "config.yaml"), "profiles: [invalid");
+    writeFileSync(join(root, "config.yaml"), "profiles: {local: {readonly: true}}");
     writeFileSync(join(root, "kubectl"), '#!/bin/sh\ntouch "$DOCTOR_HOME/kubectl-called"\nexit 99\n', { mode: 0o755 });
     const result = Bun.spawnSync({
       cmd: [process.execPath, "run", resolve(import.meta.dir, "fixtures/plugin-cli.ts"), ...args],
@@ -119,7 +147,7 @@ describe("doctor plugin CLI", () => {
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout.toString())).toEqual({
       plugins: [{
-        id: "test", version: "0.0.1", source: "injected",
+        id: "test", version: "0.0.1", source: "injected", selectedBy: "distribution",
         description: "Task processing product",
         services: [{
           name: "test-store", aliases: ["store"], upstream: ["test-api"],
@@ -184,7 +212,7 @@ describe("doctor plugin CLI", () => {
     const result = run("plugin", "--service", "store", "-f", "json");
     expect(result.exitCode).toBe(0);
     const plugin = JSON.parse(result.stdout.toString()).plugins[0];
-    expect(Object.keys(plugin).sort()).toEqual(["id", "services", "source", "version"]);
+    expect(Object.keys(plugin).sort()).toEqual(["id", "selectedBy", "services", "source", "version"]);
     const services = plugin.services;
     expect(services).toHaveLength(1);
     expect(services[0].name).toBe("test-store");

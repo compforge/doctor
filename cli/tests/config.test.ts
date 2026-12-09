@@ -63,7 +63,7 @@ describe("loadConfig", () => {
       "plugin.yaml",
       "profiles:\n  dev:\n    readonly: true\n    plugin:\n      config: invalid\n",
     );
-    expect(() => loadConfig(plugin)).toThrow("profile 'dev'.plugin.config must be a map");
+    expect(() => loadConfig(plugin)).toThrow("profile 'dev'.plugin must be a plugin ID");
   });
 });
 

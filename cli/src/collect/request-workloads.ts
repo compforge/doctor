@@ -37,7 +37,7 @@ export function resolveRequestWorkloads(command: CommandContext, catalog: Servic
       if (!declarations.has(service.name)) declarations.set(service.name, new Map());
       try {
         const provider = requireRequestWorkloadsExtension(extension);
-        const options = { service, capability: provider, config: command.profile.pluginConfig,
+        const options = { service, capability: provider,
           clients: command.clients, signal: command.signal };
         const context = provider.access.kubernetes?.length ? await openPluginContext(executor, kube, options)
           : createHostPluginContext({ ...options, namespace: kube.namespace });
