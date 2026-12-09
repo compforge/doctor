@@ -35,9 +35,20 @@ test("direct and nested calls check requirements in prepare and execute with the
     const result = await (nested ? parent : child).run(context, { name: "hello" });
     expect(result.output).toBe(5);
     expect(result.artifacts.map(item => item.path)).toEqual(["/tmp/prepare-evidence"]);
-    expect(order).toEqual(["validate", "plugin", "environment", "prepare", "run", "dispose"]);
+    expect(order).toEqual([...(nested ? ["plugin", "validate"] : ["validate", "plugin"]), "environment", "prepare", "run", "dispose"]);
     expect(child).not.toHaveProperty("prepare");
   }
+});
+
+test("a Plugin selection error fails preparation before command-specific work", async () => {
+  const context = new CommandContext({}, undefined, { loadPlugin: async () => { throw new Error("unknown product"); } });
+  const prepare = mock(async () => ({}));
+  const run = mock(async () => ok(1));
+  const command = defineCommand<CommandInput, number>({ name: "general", prepare, run });
+  const result = await command.run(context, {});
+  expect(result).toMatchObject({ status: CommandStatus.Failed, reason: "unknown product", diagnostics: [{ phase: "prepare" }] });
+  expect(prepare).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
 });
 
 test("invalid input and missing capabilities prevent binding and execution", async () => {

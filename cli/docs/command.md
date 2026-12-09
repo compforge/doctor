@@ -22,7 +22,7 @@ Finalize  根入口释放共享 Client，序列化本地结果，按格式渲染
 |---|---|
 | [Collect](collect.md) | 确定目标与贡献项。执行时先完成选中的 Inspect 并冻结 Facts，再生成 Probe 计划，最后由 Detector 消费已取得的 Evidence。 |
 | [在线 Perf](commands/perf.md) | Core 选择入口并准备所需访问，正 QPS 时确认加压。Perf Harness 调度负载和窗口，Core 按实际窗口组织指标采集与产物。 |
-| [Perf 离线回放](commands/perf.md#profile-与证据) | `--from` 选择已保存的运行，从本地证据生成新报告，无需加载业务 Plugin 或连接指标源。 |
+| [Perf 离线回放](commands/perf.md#profile-与证据) | `--from` 选择已保存的运行，从本地证据生成新报告，回放所需数据均来自本地证据。 |
 
 显式传入的 `--output` 路径若已存在，框架在 Prepare 阶段报错退出，不执行采集或生成失败报告。
 此检查针对传入的路径；格式对应的扩展名处理和最终交付检查沿用原有规则。
@@ -31,7 +31,7 @@ Finalize  根入口释放共享 Client，序列化本地结果，按格式渲染
 ## 准备扩展点
 
 `defineCommand` 是独立命令和聚合子命令共用的调用入口。每个 CommandSpec 必须提供 prepare 和 run；
-入口先校验输入，再调用 prepare，将其类型化结果传给领域 run。调用者通过封装后的 Command.run 传入
+入口先校验输入，再由共享的 CommandContext 选定本轮 Plugin，随后调用命令自己的 prepare 和 run。子命令与并发调用复用同一次选择。没有候选 Plugin 时，通用命令仍可运行；声明了 Plugin 能力要求的命令在 prepare 检查这些要求。调用者通过封装后的 Command.run 传入
 原始 Input，准备结果由命令内部持有。
 
 每个命令的 `prepare` 都负责明确、汇总本次调用在执行前可以确定的配置。它复用宿主已解析的值，按[配置优先级](configuration.md)处理命令自己的输入，把有效配置和已绑定的依赖一并放入 `Prepared`。领域 `run` 直接使用这些值。

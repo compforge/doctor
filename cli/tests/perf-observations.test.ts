@@ -38,11 +38,11 @@ test("Case sources statically reference owned Operations without runner callback
 });
 
 
-test("live perf requires a metric source before loading the plugin or selecting cases", async () => {
+test("live perf requires a metric source before selecting cases", async () => {
   let loaded = false;
   const context = new CommandContext({}, {
     name: "qa", configPath: "/tmp/qa.yaml", value: {readonly: true},
-  }, { loadPlugin: async () => { loaded = true; throw new Error("unexpected plugin load"); } });
+  }, { loadPlugin: async () => { loaded = true; return undefined; } });
   for (const qps of ["0", "1"]) {
     const result = await perfCommand.run(context, { qps });
     expect(commandExitCode(result)).toBe(2);
@@ -50,7 +50,7 @@ test("live perf requires a metric source before loading the plugin or selecting 
     for (const hint of ["/tmp/qa.yaml", "profiles.qa", "metricdb.url", "--prometheus <url>"]) expect(reason).toContain(hint);
     expect(result.artifacts).toEqual([]);
   }
-  expect(loaded).toBe(false);
+  expect(loaded).toBe(true);
 });
 
 test("empty offline paths are usage errors and never enter online preparation", async () => {
@@ -83,8 +83,7 @@ test("two Chat Cases share identity; external metrics and offline replay preserv
     if (response === "error") return new Response("upstream failed", { status: 503 });
     return Response.json({ status: "success", data: { resultType: "vector", result: response === "missing" ? [] : [{ metric: {}, value: [Number(url.searchParams.get("time")), "0"] }] } });
   } });
-  const context = new CommandContext({}, { name: "test", configPath: "", value: { readonly: true, metricdb: { url: server.url.toString() } } },
-    { loadPlugin: async () => { throw new Error("offline replay must not load Plugin"); } });
+  const context = new CommandContext({}, { name: "test", configPath: "", value: { readonly: true, metricdb: { url: server.url.toString() } } });
   const artifactPaths: string[] = [];
   const noSource = new CommandContext({}, { name: "test", configPath: "", value: { readonly: true } });
   try {

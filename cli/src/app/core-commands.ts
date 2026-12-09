@@ -25,10 +25,7 @@ export const chatCommand = defineCommand<CommandInput & Omit<CliFlags, CommandHo
   agentCommands?: Readonly<Record<string, DistributionManifest>>;
 }, void>({
   name: "doctor chat",
-  prepare: async (context, input) => {
-    await context.resolvePlugin();
-    return input;
-  },
+  prepare: async (_context, input) => input,
   run: async (context, input) => commandOutcome(await runRepl(
     { ...input, ...commandOptions(context) }, await context.resolvePlugin(), context, input.agentCommands,
   )),
