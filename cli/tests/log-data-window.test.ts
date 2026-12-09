@@ -109,7 +109,7 @@ for (const variant of ["standalone", "composite", "invalid", "explicit", "trace-
     if (variant === "invalid") expect(requests[0]!.since).toBe("6h");
     else expect(requests[0]).toMatchObject({ sinceTime: variant === "explicit" ? from : "2026-11-04T08:59:30.000Z",
       untilTime: variant === "explicit" ? to : "2026-11-04T09:01:30.000Z" });
-    artifacts = result.output && "steps" in result.output ? result.output.steps.flatMap(step => step.result.artifacts) : result.artifacts;
+    artifacts = result.artifacts;
     const savedFiles = artifacts.filter(artifact => artifact.command === "log").map(artifact => join(artifact.path, "collection.json"));
     const saved = (await Promise.all(savedFiles.filter(path => Bun.file(path).size > 0).map(path => Bun.file(path).json()))).find(item => item.params?.window);
     expect(saved).toBeDefined();

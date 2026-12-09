@@ -27,7 +27,7 @@ Application 数据按查询粒度进入不同数据面：Tenant 承载 tenant-id
 
 1. 接收采集面需要的作用域参数：Data/Trace/Log 使用一个或多个业务 ID，Tenant 使用 tenant ID/name；
    默认选择全部采集项。交互终端可直接按 Enter 确认，也可调整选项。用 `--include` 可显式指定采集项。
-2. 各子命令按自己的 Plugin capability contract 检查前提，单个采集面不可用不阻断其它采集面。
+2. Collect 按各采集项的必需 capability 检查当前 Plugin。缺少时输出 warning，在清单中记录 `skipped` 和原因，然后继续其余采集项。总体状态按实际执行结果汇总。若全部跳过，清单列出每一项的原因，命令正常结束。独立调用子命令时仍检查其必需能力。
 3. 依次调用所选的 Inspect、Tenant、Data、Trace 和 Log collector。集合层不读取外部资源，也不实现
    降级查询。
 4. 每个 collector 注册自己的 Artifacts 并返回结构化结果。根 Finalize 调用 Collect renderer，显式组合

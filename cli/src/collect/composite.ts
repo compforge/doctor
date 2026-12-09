@@ -6,6 +6,9 @@ import { resolveKubernetesCommandConfig } from "../command/kubernetes-target";
 import { resolveCollectNamespace } from "../infra/k8s/context";
 import type { ResultRef } from "../command/manifest";
 import type { CommandSpec } from "../command/spec";
+import { evaluatePluginCapabilities, pluginCapabilityLabel } from "../command/plugin-capability";
+import { PLUGIN_COMMAND_CAPABILITIES } from "../command/plugin-command-capabilities";
+import { useLogger } from "../terminal/log";
 import { isInteractive } from "../terminal/policy";
 import type { PluginDefinition } from "@compforge/doctor-plugin";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -32,7 +35,7 @@ import { timePaddingMs, type TraceLogWindow } from "./log/window";
 import { traceLogWindows } from "./log/trace-window";
 import { dataLogWindows, type DataLogWindows } from "./log/data-window";
 import { logCommand } from "./log/command";
-import { createTenantInput, tenantCommand } from "./tenant/command";
+import { createTenantInput, tenantCapabilities, tenantCommand } from "./tenant/command";
 import { traceCommand } from "./trace/command";
 import { serializeEvidence } from "./serialize";
 
@@ -77,13 +80,19 @@ export interface CollectDelegateResult {
   readonly result: CommandResult<unknown>;
 }
 
-export interface CollectOutput { readonly steps: readonly CollectDelegateResult[]; }
+type CollectStep = CollectDelegateResult | { readonly kind: CollectKind; readonly skipped: string };
+export interface CollectOutput { readonly steps: readonly CollectStep[]; }
+type PreparedCollect = { input: CollectInput; skipped: ReadonlyMap<CollectKind, string> };
+
+function collectStatus(steps: readonly CollectStep[]): CommandStatus {
+  return aggregateCommandStatus(steps.flatMap(step => "result" in step ? [step.result.status] : []));
+}
 export type CollectDelegate = (kind: CollectKind, bizId?: string) => Promise<CommandResult<unknown>>;
 
 interface CollectManifestInput {
   opts: CollectInput;
   plugin: Pick<PluginDefinition, "id" | "version">;
-  results: readonly CollectDelegateResult[];
+  results: readonly CollectStep[];
   commandContext: CommandContext;
   startedAt: string;
   finishedAt: string;
@@ -93,7 +102,7 @@ export function createCollectManifest(input: CollectManifestInput): Record<strin
   return {
     schema_version: 3,
     command: "doctor collect",
-    status: aggregateCommandStatus(input.results.map((step) => step.result.status)),
+    status: collectStatus(input.results),
     doctor_version: DOCTOR_CLI_VERSION,
     plugin: {
       id: input.plugin.id,
@@ -115,7 +124,9 @@ export function createCollectManifest(input: CollectManifestInput): Record<strin
     },
     started_at: input.startedAt,
     finished_at: input.finishedAt,
-    steps: input.results.map((result) => ({
+    steps: input.results.map((result) => "skipped" in result ? {
+      id: result.kind, title: COLLECT_LABELS[result.kind], status: "skipped", reason: result.skipped, artifact_ids: [],
+    } : ({
       id: result.kind, biz_id: result.bizId,
       title: COLLECT_LABELS[result.kind],
       status: result.result.status,
@@ -189,9 +200,16 @@ export async function runCollectDelegates(
   kinds: readonly CollectKind[],
   delegate: CollectDelegate,
   inspectIds: readonly string[] = [],
-): Promise<CollectDelegateResult[]> {
-  const results: CollectDelegateResult[] = [];
+  skipped: ReadonlyMap<CollectKind, string> = new Map(),
+): Promise<CollectStep[]> {
+  const results: CollectStep[] = [];
   for (const kind of kinds) {
+    const reason = skipped.get(kind);
+    if (reason) {
+      useLogger("collect").warn(`跳过 ${kind}：${reason}`);
+      results.push({ kind, skipped: reason });
+      continue;
+    }
     const ids = kind === "inspect" && inspectIds.length ? new Set(inspectIds) : [undefined];
     for (const bizId of ids) {
       const result = await delegate(kind, bizId);
@@ -245,9 +263,9 @@ function collectDelegate(input: CollectInput, context: CommandContext): CollectD
   };
 }
 
-/** Each selected command checks its own requirements so missing optional collectors cannot veto siblings. */
+/** A collect step runs only when the selected Plugin declares its required capabilities. */
 export function createCollectCommand(delegate?: CollectDelegate) {
-  return defineCommand<CollectInput, CollectOutput>({
+  return defineCommand<CollectInput, CollectOutput, PreparedCollect>({
     name: "doctor collect",
     serialize: async (context, result) => {
       const commands: Record<CollectKind, Pick<CommandSpec<CommandInput, unknown>, "name" | "serialize">> = {
@@ -255,7 +273,18 @@ export function createCollectCommand(delegate?: CollectDelegate) {
         trace: traceCommand, log: logCommand,
       };
       const children: ResultRef[] = [];
-      for (const step of result.output?.steps ?? []) children.push(await context.serialize(commands[step.kind], step.result));
+      const executed: CollectDelegateResult[] = [];
+      const steps = [];
+      for (const step of result.output?.steps ?? []) {
+        if ("skipped" in step) {
+          steps.push({ kind: step.kind, status: "skipped", reason: step.skipped });
+          continue;
+        }
+        const child = await context.serialize(commands[step.kind], step.result);
+        children.push(child);
+        executed.push(step);
+        steps.push({ kind: step.kind, biz_id: step.bizId, status: step.result.status, result: child });
+      }
       if (!result.output && result.artifacts.length && "error" in result && result.error instanceof CommandAbortError) {
         children.push(await context.serialize({
           name: "Collected evidence",
@@ -264,10 +293,7 @@ export function createCollectCommand(delegate?: CollectDelegate) {
       }
       const source = result.artifacts.find(artifact => artifact.command === "collect");
       const staged = source ? JSON.parse(readFileSync(source.path, "utf8")) : {};
-      const steps = (result.output?.steps ?? []).map((step, index) => ({
-        kind: step.kind, biz_id: step.bizId, status: step.result.status, result: children[index],
-      }));
-      const navigation = writeServiceNavigation(context, result.output?.steps ?? [], children);
+      const navigation = writeServiceNavigation(context, executed, children);
       const lines = ["# Collect", ""];
       if (navigation.length) {
         const target = staged.target;
@@ -279,7 +305,7 @@ export function createCollectCommand(delegate?: CollectDelegate) {
           `日志与历史事件窗口：${staged.params.since_time ?? staged.params.since ?? "默认"} — ${staged.params.until_time ?? "默认"}`, "");
         lines.push(`Doctor ${DOCTOR_CLI_VERSION} · ${context.plugin!.id}@${context.plugin!.version}`, "", ...navigation, "## 采集命令", "");
       }
-      lines.push(...steps.map(step => `- ${step.kind}: ${step.status}`), "");
+      lines.push(...steps.map(step => `- ${step.kind}: ${step.status}${step.reason ? " · " + summaryText(step.reason) : ""}`), "");
       return {
         children, files: {
           collection: context.writeJson("collection.json", staged),
@@ -292,6 +318,7 @@ export function createCollectCommand(delegate?: CollectDelegate) {
       if (!result.output) return failureReport("doctor collect", result);
       const reports = [];
       for (const step of result.output?.steps ?? []) {
+        if ("skipped" in step) continue;
         switch (step.kind) {
           case "inspect": reports.push(await context.render(inspectCommand, step.result)); break;
           case "tenant": reports.push(await context.render(tenantCommand, step.result)); break;
@@ -306,29 +333,38 @@ export function createCollectCommand(delegate?: CollectDelegate) {
     validate: (input) => {
       resolveTimeWindow(input);
       timePaddingMs(input.timePadding);
-      if (!input.bizIds.length && input.kinds.some((kind) => ["data", "trace", "log"].includes(kind))) {
-        throw new CommandInputError("doctor collect 需要至少一个 biz-id");
-      }
     },
     prepare: async (context, input) => {
       input = freezeTimeWindow(input);
       if (context.options.format?.trim() === "summary" && context.options.output) {
         throw new CommandInputError("--format summary 直接输出到终端，不支持 --output");
       }
-      const selectNamespace = input.kinds.length > 0 && isInteractive()
+      await prepareCommandRequirements(context, { plugin: { command: "doctor collect", needs: [] } });
+      const skipped = new Map<CollectKind, string>();
+      for (const kind of input.kinds) {
+        const contract = kind === "tenant" ? tenantCapabilities(input) : PLUGIN_COMMAND_CAPABILITIES[kind];
+        const evaluation = evaluatePluginCapabilities(context.plugin, contract);
+        if (!evaluation.runnable) {
+          const missing = evaluation.facts.filter(fact => !fact.available && fact.need.requirement === "required")
+            .map(fact => pluginCapabilityLabel(fact.need.capability));
+          skipped.set(kind, `Plugin '${context.plugin.id}' 未提供 ${missing.join("、")}`);
+        }
+      }
+      const runnable = input.kinds.filter(kind => !skipped.has(kind));
+      if (!input.bizIds.length && runnable.some(kind => ["data", "trace", "log"].includes(kind))) {
+        throw new CommandInputError("doctor collect 需要至少一个 biz-id");
+      }
+      const selectNamespace = runnable.length > 0 && isInteractive()
         && resolveCollectNamespace(input, context.profile).source === "default";
-      await prepareCommandRequirements(context, {
-        plugin: { command: "doctor collect", needs: [] },
-        environment: selectNamespace ? { kubernetes: true } : undefined,
-      });
       // Child commands reuse this decision with the same resolved context and profile.
       if (selectNamespace) {
+        await prepareCommandRequirements(context, { environment: { kubernetes: true } });
         const target = await resolveKubernetesCommandConfig(input, undefined, context);
         if (!target) return undefined;
       }
-      return input;
+      return { input, skipped };
     },
-    run: async (context, input) => {
+    run: async (context, { input, skipped }) => {
       const startedAt = new Date().toISOString();
       const invoke = delegate ?? collectDelegate(input, context);
       const results = await runCollectDelegates(input.kinds, async (kind, bizId) => {
@@ -336,13 +372,13 @@ export function createCollectCommand(delegate?: CollectDelegate) {
         const result = await invoke(kind, bizId);
         context.artifacts.add(result.artifacts);
         return result;
-      }, context.plugin.services.extensions("request.workloads").length ? input.bizIds : []);
+      }, context.plugin.services.extensions("request.workloads").length ? input.bizIds : [], skipped);
       registerCollectManifest({
         opts: input, plugin: context.plugin, results, commandContext: context,
         startedAt, finishedAt: new Date().toISOString(),
       });
       return {
-        status: aggregateCommandStatus(results.map((step) => step.result.status)),
+        status: collectStatus(results),
         output: { steps: results }, artifacts: context.artifacts.list(),
       };
     },

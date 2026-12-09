@@ -1,3 +1,4 @@
+import type { PluginCapabilityContract } from "../../command/plugin-capability";
 import { failureReport } from "../../report/context";
 import { DATA_PAGE_KIND } from "@compforge/doctor-plugin";
 import { prepareCommandRequirements } from "../../command/prepare";
@@ -24,6 +25,16 @@ export function createTenantInput(input: Omit<TenantInput, "idempotencyKey">): T
   } };
 }
 
+export function tenantCapabilities(input: Pick<TenantInput, "tenantId" | "tenantName">): PluginCapabilityContract {
+  const directoryKind = input.tenantId ? undefined : input.tenantName ? "tenant.resolve" : "tenant.list";
+  return {
+    command: "doctor tenant",
+    needs: [DATA_PAGE_KIND, ...(directoryKind ? [directoryKind] : [])].map(name => ({
+      requirement: "required", capability: { scope: "extension", name }, purpose: "查询租户数据",
+    })),
+  };
+}
+
 /** @spec Tenant selects an identity, then uses the same data.page execution and evidence as Data. */
 export const tenantCommand = defineCommand<TenantInput, DataOutput, PreparedDataCommand>({
   name: "doctor tenant",
@@ -38,12 +49,7 @@ export const tenantCommand = defineCommand<TenantInput, DataOutput, PreparedData
     try { parseDataPagination(input); } catch (error) { throw new CommandInputError(error instanceof Error ? error.message : String(error)); }
   },
   prepare: async (context, input) => {
-    const directoryKind = input.tenantId ? undefined : input.tenantName ? "tenant.resolve" : "tenant.list";
-    await prepareCommandRequirements(context, { plugin: { command: "doctor tenant", needs:
-      [DATA_PAGE_KIND, ...(directoryKind ? [directoryKind] : [])].map(name => ({
-        requirement: "required" as const, capability: { scope: "extension" as const, name }, purpose: "查询租户数据",
-      })),
-    } });
+    await prepareCommandRequirements(context, { plugin: tenantCapabilities(input) });
     await prepareCommandRequirements(context, { environment: { kubernetes: true } });
     const access = await openTenantDirectoryAccess({ options: { ...input, ...commandOptions(context) }, plugin: context.plugin, commandContext: context });
     if (!access) return undefined;
