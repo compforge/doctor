@@ -50,7 +50,7 @@ export function prepareAgentCommands(
       if (manifest.name !== name) throw new Error(`Agent command ${name} must use the same Distribution name`);
       const actualPlugin = plugin && `${plugin.id}@${plugin.version}`;
       const json = join(root, `${name}.json`);
-      writeFileSync(json, `${JSON.stringify({ ...manifest, plugin: actualPlugin })}\n`, { mode: 0o600 });
+      writeFileSync(json, `${JSON.stringify({ ...manifest, plugins: actualPlugin ? [actualPlugin] : [] })}\n`, { mode: 0o600 });
       const args = [
         ...doctorCommand,
         "--distribution", json,

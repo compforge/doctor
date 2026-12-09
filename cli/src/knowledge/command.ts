@@ -1,10 +1,9 @@
 import { Option, type Command } from "commander";
-import type { PluginDefinition } from "@compforge/doctor-plugin";
 import { commandOptionsWithSources } from "../app/option-sources";
 import { resolveWorkingProfile } from "../app/profile";
 import { runStandaloneCommand } from "../app/command";
 import { serviceOption } from "../app/service-option";
-import { selectPlugin } from "../plugin/loader";
+import { selectPlugin, type PluginSources } from "../plugin/loader";
 import { writeOutput } from "../terminal/output";
 import { KNOWLEDGE_KINDS, knowledgeIndex, selectKnowledgeOwners, type KnowledgeKind } from "./catalog";
 import { lookupKnowledge, overviewKnowledge, overviewToText, readKnowledge } from "./read";
@@ -31,9 +30,9 @@ function output(value: unknown, text: () => string, options: Options): void {
 }
 
 /** Knowledge only organizes versioned Plugin/Service declarations; target access is unnecessary. */
-export function registerKnowledgeCommand(program: Command, injected?: PluginDefinition, defaultRef?: string): void {
-  const plugin = async (command: Command) => (await selectPlugin(injected,
-    resolveWorkingProfile(commandOptionsWithSources(command)).profile.plugin, defaultRef))?.plugin;
+export function registerKnowledgeCommand(program: Command, sources?: PluginSources): void {
+  const plugin = async (command: Command) => (await selectPlugin(sources,
+    resolveWorkingProfile(commandOptionsWithSources(command)).profile.plugin))?.plugin;
   const knowledge = addOptions(program.command("knowledge")
     .description("查询产品或 Service 的静态知识：概念、流程、文章与词典")
     .allowExcessArguments(false)

@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { parsePluginRef } from "../plugin/manifest";
 
 /**
- * A distribution composes CLI presentation and an optional trusted Plugin, not business behavior.
+ * A distribution composes CLI presentation and ordered trusted Plugins, not business behavior.
  * @spec Distributions share Doctor execution and Plugin contracts. Command selection only hides Help entries.
  */
 export interface Distribution {
@@ -21,13 +21,13 @@ export interface Distribution {
   commandDefaults?: Readonly<Record<string, Readonly<Record<string, string | number | boolean | readonly string[]>>>>;
   /** Minimum execution log level; "error" retains errors only. Results and prompts are independent. */
   logLevel?: LogLevel;
-  /** If omitted, commands use the existing Host Plugin loader when needed. */
-  plugin?: PluginDefinition;
+  /** Ordered embedded Plugins. The first is the distribution default. */
+  plugins?: readonly PluginDefinition[];
 }
 
 /** JSON form of a Distribution. Executable Plugin code remains owned by the Host loader. */
-export type DistributionManifest = Omit<Distribution, "plugin"> & {
-  plugin?: string;
+export type DistributionManifest = Omit<Distribution, "plugins"> & {
+  plugins?: readonly string[];
 };
 
 /** Chat execution belongs to the Host, not to the CLI presentation. */
@@ -36,7 +36,7 @@ export interface DoctorHostOptions {
 }
 
 const logLevels = new Set(["error", "warn", "info", "verbose"]);
-const fields = new Set(["name", "version", "description", "commands", "optionDefaults", "commandDefaults", "logLevel", "plugin"]);
+const fields = new Set(["name", "version", "description", "commands", "optionDefaults", "commandDefaults", "logLevel", "plugins"]);
 
 function record(value: unknown, label: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`Distribution: ${label} must be an object`);
@@ -53,17 +53,34 @@ function defaults(value: unknown, label: string): Distribution["optionDefaults"]
   return entries as Distribution["optionDefaults"];
 }
 
+function checkUniquePluginIds(ids: readonly string[]): void {
+  const seen = new Set<string>();
+  for (const id of ids) {
+    if (seen.has(id)) throw new Error(`Distribution: duplicate Plugin ID '${id}'`);
+    seen.add(id);
+  }
+}
+
+export function embeddedPlugins(distribution: Distribution): readonly PluginDefinition[] {
+  const plugins = distribution.plugins ?? [];
+  checkUniquePluginIds(plugins.map(plugin => plugin.id));
+  return plugins;
+}
+
 export function parseDistributionManifest(value: unknown): DistributionManifest {
   const input = record(value, "JSON root");
   for (const key of Object.keys(input)) {
     if (!fields.has(key)) throw new Error(`Distribution: unknown field '${key}'`);
   }
-  for (const key of ["name", "version", "description", "commands", "plugin"] as const) {
+  for (const key of ["name", "version", "description", "commands"] as const) {
     if (input[key] !== undefined && (typeof input[key] !== "string" || !input[key])) {
       throw new Error(`Distribution: ${key} must be a non-empty string`);
     }
   }
-  if (input.plugin !== undefined) parsePluginRef(input.plugin as string);
+  if (input.plugins !== undefined && (!Array.isArray(input.plugins) || input.plugins.some(ref => typeof ref !== "string"))) {
+    throw new Error("Distribution: plugins must be an array of exact Plugin references");
+  }
+  if (Array.isArray(input.plugins)) checkUniquePluginIds(input.plugins.map(ref => parsePluginRef(ref).id));
   if (input.logLevel !== undefined && !logLevels.has(input.logLevel as string)) {
     throw new Error("Distribution: invalid logLevel");
   }

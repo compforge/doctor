@@ -1,4 +1,4 @@
-import type { PluginDefinition } from "@compforge/doctor-plugin";
+import type { PluginSources } from "../plugin";
 import { CommandInputError, CommandStatus, recordCommandError, type CommandInput, type CommandResult, type Command } from "../command";
 import { reportError } from "./error-report";
 import { finalizeCommand } from "./finalize";
@@ -21,8 +21,7 @@ export function commandExitCode(result: CommandResult<unknown>): number {
 }
 
 export type CommandRuntime = {
-  plugin?: PluginDefinition;
-  defaultRef?: string;
+  plugins?: PluginSources;
   printProfile?: boolean;
   logLevel?: Distribution["logLevel"];
 };
@@ -46,7 +45,7 @@ async function executeCommand<Input extends CommandInput, Output>(
   runtime: CommandRuntime,
 ): Promise<void> {
   try {
-    const context = prepareCommand(opts, runtime.printProfile ?? true, runtime.plugin, runtime.defaultRef);
+    const context = prepareCommand(opts, runtime.printProfile ?? true, runtime.plugins);
     input = withoutShadowedDefaults(input, context.profile.value);
     let finalizing = false;
     const interrupt = () => {

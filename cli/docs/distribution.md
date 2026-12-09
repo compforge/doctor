@@ -21,17 +21,18 @@ Plugin 与发行版是两个独立维度：同一 Plugin 可以被不同发行�
 CLI composition root 先接收可选 Distribution，再构造完整 Commander 命令目录，通过 `addCommand`
 装配入口。发行配置的命令选择固化在发行物中，独立于 Plugin capability 与环境可用性。
 
-发行方通过 `doctor-cli/embed` 的公共入口传入包含可选 Plugin 的 `Distribution`：
+发行方通过 `doctor-cli/embed` 的公共入口传入包含有序 Plugin 列表的 `Distribution`：
 
 ```ts
 import { startDoctor, type Distribution } from "doctor-cli/embed";
-import plugin from "./plugin";
+import sample from "./sample";
+import reports from "./reports";
 
 const distribution = {
   name: "samplectl",
   version: "2.3.4",
   description: "Sample application diagnostics powered by Doctor",
-  plugin,
+  plugins: [sample, reports],
   optionDefaults: { config: "", yes: true },
   commandDefaults: {
     inspect: { format: "manifest" },
@@ -43,14 +44,15 @@ const distribution = {
 startDoctor(distribution);
 ```
 
-运行时也可以传 JSON 文件。JSON 的 `plugin` 字段使用精确的 `id@version` 引用；Doctor 优先匹配
-当前入口内嵌的 Plugin，否则使用 Host 已安装的精确版本：
+`plugins[0]` 是默认 Plugin。显式设置 `profile.plugin` 时，当前命令使用指定 ID 的 Plugin。列表内每个 ID 唯一。
+
+运行时 JSON 的 `plugins` 使用有序的 `id@version` 引用。首项提供本次发行配置的默认值。选中某个引用时，Doctor 优先匹配内嵌的精确版本，否则从安装目录加载该版本。
 
 ```json
 {
   "name": "samplectl",
   "version": "2.3.4",
-  "plugin": "sample@1.0.0",
+  "plugins": ["sample@1.0.0", "reports@2.0.0"],
   "commands": "inspect,data,plugin",
   "optionDefaults": { "config": "", "yes": true },
   "commandDefaults": { "inspect": { "format": "summary" } }

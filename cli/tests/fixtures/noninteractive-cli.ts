@@ -7,5 +7,5 @@ Object.defineProperty(process.stdout, "isTTY", { value: true });
 startDoctor({
   name: "samplectl", optionDefaults: { config: "", yes: true },
   commandDefaults: { inspect: { format: "manifest" }, db: { format: "manifest" } },
-  plugin: { id: "sample", version: "1.0.0", services: createServiceCatalog([]) },
+  plugins: [{ id: "sample", version: "1.0.0", services: createServiceCatalog([]) }],
 });

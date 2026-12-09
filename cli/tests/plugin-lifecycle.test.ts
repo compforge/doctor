@@ -45,7 +45,7 @@ describe("Plugin archive lifecycle", () => {
       entries: [{ entry: { id: "QUEUE_BUSY", name: "QueueBusy" } }],
     });
     expect(plugin.services.services.filter(item => item.logs).length).toBeGreaterThan(0);
-    expect((await selectPlugin(undefined, undefined, undefined, installRoot))?.plugin.id).toBe("example");
+    expect((await selectPlugin(undefined, undefined, installRoot))?.plugin.id).toBe("example");
 
     expect(await installPlugin(second, installRoot)).toMatchObject({
       ref: `example@${examplePackage.version}`,

@@ -1,5 +1,5 @@
 import { describeService, type PluginDefinition, type ServiceDescription } from "@compforge/doctor-plugin";
-import { selectPlugin, pluginInstallRoot, type PluginSelection } from "./loader";
+import { selectPlugin, pluginInstallRoot, type PluginSelection, type PluginSources } from "./loader";
 
 export interface PluginSummary extends Pick<PluginDefinition, "id" | "version" | "description"> {
   source: "injected" | "installed";
@@ -12,11 +12,11 @@ export interface PluginSummary extends Pick<PluginDefinition, "id" | "version" |
  * 这里只投影 Catalog 声明，不执行 capability、配置校验或目标访问；不代表现场 Service 健康或可达。
  */
 export async function listPlugins(
-  injected?: PluginDefinition,
+  sources?: PluginSources,
   installRoot = pluginInstallRoot(),
-  requested?: string, defaultRef?: string,
+  requested?: string,
 ): Promise<PluginSummary[]> {
-  const selection = await selectPlugin(injected, requested, defaultRef, installRoot);
+  const selection = await selectPlugin(sources, requested, installRoot);
   if (!selection) return [];
   const { plugin, source, selectedBy } = selection;
   return [{

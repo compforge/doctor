@@ -2,14 +2,13 @@ import { commandOptionsWithSources } from "./option-sources";
 import { resolveWorkingProfile } from "./profile";
 import { serviceOption } from "./service-option";
 import { Option, type Command } from "commander";
-import type { PluginDefinition } from "@compforge/doctor-plugin";
 import { writeOutput } from "../terminal/output";
-import { installPlugin, listPlugins, uninstallPlugin } from "../plugin";
+import { installPlugin, listPlugins, uninstallPlugin, type PluginSources } from "../plugin";
 import { runStandaloneCommand } from "./command";
 import { formatPluginDescription, formatServiceDescription, formatServiceSummary } from "./plugin-description";
 
 /** @spec Plugin displays identity, Service declarations and static caller relationships; Knowledge has its own command. */
-export function registerPluginInfo(command: Command, plugin?: PluginDefinition, defaultRef?: string): void {
+export function registerPluginInfo(command: Command, sources?: PluginSources): void {
   command.description("查看 Plugin / Service 目录、诊断能力与上游关系，或安装/卸载 Plugin")
     .allowExcessArguments(false)
     .addOption(serviceOption("按逻辑 Service 名称展示诊断声明与上游关系"))
@@ -29,7 +28,7 @@ Plugin 目录：
     .action(async (opts: { format: "text" | "json" | "summary"; services?: readonly string[] }) => {
       await runStandaloneCommand("doctor plugin", async () => {
         const profile = resolveWorkingProfile(commandOptionsWithSources(command));
-        let plugins = await listPlugins(plugin, undefined, profile.profile.plugin, defaultRef);
+        let plugins = await listPlugins(sources, undefined, profile.profile.plugin);
         if (opts.services !== undefined) {
           for (const name of opts.services) {
             if (!plugins.some(item => item.services.some(service => service.name === name || service.aliases.includes(name)))) {

@@ -75,7 +75,7 @@ test("service filtering and static help discover types without executing provide
   const catalog = createServiceCatalog([service("first", [{ ...list("bot"), run }]), service("second", [list("skill")])]);
   expect(selectDataQueryServices({ bizIds: [], bizTypes: ["bot"], services: ["alias-first"] }, catalog)).toEqual(["first"]);
   expect(() => selectDataQueryServices({ bizIds: [], bizTypes: ["skill"], services: ["first"] }, catalog)).toThrow("不支持");
-  const program = createDoctorProgram({ plugin: { ...plugin, services: catalog } }).exitOverride();
+  const program = createDoctorProgram({ plugins: [{ ...plugin, services: catalog }] }).exitOverride();
   let help = "";
   const command = program.commands.find(command => command.name() === "tenant")!.exitOverride();
   command.configureOutput({ writeOut: text => { help += text; }, writeErr: () => {} });

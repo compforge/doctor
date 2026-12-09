@@ -148,7 +148,7 @@ test.each([
         };
       }) }],
     }))) };
-    const program = createDoctorProgram({ plugin, commands: "s3", optionDefaults: { yes: true, config: "" } });
+    const program = createDoctorProgram({ plugins: [plugin], commands: "s3", optionDefaults: { yes: true, config: "" } });
     await program.parseAsync(["s3", "inspect", ...(variant === "override" ? ["s3://requested"] : [])], { from: "user" });
     expect(methods).toEqual(variant === "interrupt" ? ["HEAD", "GET", "PUT", "DELETE"] : canInspect ? ["HEAD", "GET", "PUT"] : []);
     if (variant === "prepare-interrupt") {

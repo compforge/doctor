@@ -49,10 +49,10 @@ describe("Doctor distributions", () => {
     const root = temporaryRoot();
     const file = join(root, "distribution.json");
     writeFileSync(file, JSON.stringify({
-      name: "fieldctl", version: "3.2.1", plugin: "sample@1.0.0",
+      name: "fieldctl", version: "3.2.1", plugins: ["sample@1.0.0"],
       commands: "plugin,inspect", commandDefaults: { inspect: { format: "manifest" } },
     }));
-    expect(loadDistributionManifest(file).plugin).toBe("sample@1.0.0");
+    expect(loadDistributionManifest(file).plugins).toEqual(["sample@1.0.0"]);
     expect(runDistribution(root, ["--distribution", file, "--version"])).toBe("fieldctl 3.2.1\n");
     expect(runDistribution(root, ["--distribution", file, "version"]))
       .toStartWith(`fieldctl 3.2.1\ndoctor ${DOCTOR_CLI_VERSION}\nplugin sample@1.0.0\n`);
@@ -61,11 +61,35 @@ describe("Doctor distributions", () => {
     expect(help).not.toMatch(/^  chat /m);
   });
 
+  test("uses declaration order, with independent profile and runtime manifest overrides", () => {
+    const root = temporaryRoot();
+    const config = join(root, "profiles.yaml");
+    writeFileSync(config, "profiles:\n  primary: {}\n  another: { plugin: alpha }\n");
+    const catalog = (profile: string, ...args: string[]) => JSON.parse(runDistribution(root,
+      [...args, "--config", config, "--profile", profile, "plugin", "-f", "json"])).plugins[0];
+
+    expect(catalog("primary")).toMatchObject({ id: "sample", selectedBy: "distribution" });
+    expect(catalog("another")).toMatchObject({ id: "alpha", selectedBy: "profile", source: "injected" });
+    const file = join(root, "reordered.json");
+    writeFileSync(file, JSON.stringify({ plugins: ["alpha@0.0.1", "sample@1.0.0"] }));
+    expect(catalog("primary", "--distribution", file)).toMatchObject({ id: "alpha", selectedBy: "distribution" });
+    expect(runDistribution(root, ["--config", config, "--profile", "another", "knowledge", "-s", "test-store"]))
+      .toContain("test-store");
+  });
+
+  test("rejects duplicate product IDs in embedded code and JSON references", () => {
+    expect(() => createDoctorProgram({ plugins: [testPlugin, { ...testPlugin, version: "2.0.0" }] }))
+      .toThrow("duplicate Plugin ID");
+    const file = join(temporaryRoot(), "duplicate.json");
+    writeFileSync(file, JSON.stringify({ plugins: ["sample@1.0.0", "sample@2.0.0"] }));
+    expect(() => loadDistributionManifest(file)).toThrow("duplicate Plugin ID");
+  });
+
   test("rejects malformed runtime JSON and duplicated selectors", () => {
     const root = temporaryRoot();
     const file = join(root, "invalid.json");
-    writeFileSync(file, JSON.stringify({ name: "fieldctl", plugin: "sample", unexpected: true }));
-    expect(() => loadDistributionManifest(file)).toThrow("unknown field 'unexpected'");
+    writeFileSync(file, JSON.stringify({ name: "fieldctl", plugin: "sample@1.0.0" }));
+    expect(() => loadDistributionManifest(file)).toThrow("unknown field 'plugin'");
     expect(() => extractDistributionArgument(["bun", "doctor", "--distribution", file, "--distribution", file]))
       .toThrow("only once");
   });
@@ -73,7 +97,7 @@ describe("Doctor distributions", () => {
   test("JSON Help and release version do not require an installed Plugin", () => {
     const root = temporaryRoot();
     const file = join(root, "distribution.json");
-    writeFileSync(file, JSON.stringify({ name: "fieldctl", plugin: "absent@1.0.0" }));
+    writeFileSync(file, JSON.stringify({ name: "fieldctl", plugins: ["absent@1.0.0"] }));
     expect(runDistribution(root, ["--distribution", file, "--version"]))
       .toBe(`fieldctl ${DOCTOR_CLI_VERSION}\n`);
     expect(runDistribution(root, ["--distribution", file, "--help"])).toContain("Usage: fieldctl");
@@ -116,12 +140,12 @@ describe("Doctor distributions", () => {
     });
   }
 
-  test("Plugin discovery stays offline with an explicit target and invalid profile", () => {
+  test("Plugin discovery reads the local profile without accessing the explicit target", () => {
     const root = temporaryRoot();
-    writeFileSync(join(root, "invalid-config.yaml"), "profiles: [broken");
+    writeFileSync(join(root, "invalid-config.yaml"), "profiles: { staging: { plugin: alpha } }");
     writeFileSync(join(root, "kubectl"), '#!/bin/sh\necho unexpected >> "$DOCTOR_TEST_KUBECTL_LOG"\nexit 99\n', { mode: 0o755 });
     const catalog = JSON.parse(runDistribution(root, ["--kubeconfig", "/missing/config", "plugin", "-f", "json"]));
-    expect(catalog.plugins).toMatchObject([{ id: "sample", version: "1.0.0", source: "injected", services: [] }]);
+    expect(catalog.plugins).toMatchObject([{ id: "alpha", version: "0.0.1", source: "injected", selectedBy: "profile" }]);
     expect(existsSync(join(root, "kubectl.log"))).toBe(false);
   });
 });
@@ -132,7 +156,7 @@ describe("global Kubernetes options", () => {
       test(`${name} forwards target options ${position} the command`, async () => {
         const run = spyOn(execution, "runCommand").mockResolvedValue(undefined);
         try {
-          const program = createDoctorProgram(name === "case" ? { plugin: testPlugin } : {});
+          const program = createDoctorProgram(name === "case" ? { plugins: [testPlugin] } : {});
           const target = ["--kubeconfig", "/explicit/config", "--context", "test-context"];
           const command = name === "collect" ? [name, "--include", "inspect"]
             : name === "case" ? [name, "--send", "--caseset", "test_http", "--cases", "ping", "--base-url", "http://127.0.0.1:8000"]
@@ -175,13 +199,13 @@ describe("global Kubernetes options", () => {
 describe("offline distribution versions", () => {
   for (const args of [["-V"], ["--version"], ["version"], ["inspect", "--version"], ["--version", "inspect"]]) {
     for (const target of [[], ["--kubeconfig", "/missing/config", "--context", "chosen"]]) {
-      test(`${[...args, ...target].join(" ")} never accesses a target or profile`, () => {
+      test(`${[...args, ...target].join(" ")} never accesses a target`, () => {
         const root = temporaryRoot();
-        writeFileSync(join(root, "invalid-config.yaml"), "profiles: [broken");
+        writeFileSync(join(root, "invalid-config.yaml"), args[0] === "version" ? "profiles: { staging: { plugin: alpha } }" : "profiles: [broken");
         writeFileSync(join(root, "kubectl"), '#!/bin/sh\necho unexpected >> "$DOCTOR_TEST_KUBECTL_LOG"\nexit 99\n', { mode: 0o755 });
         const output = runDistribution(root, [...args, ...target]);
         if (args[0] === "version") {
-          expect(output).toStartWith(`samplectl 2.3.4\ndoctor ${DOCTOR_CLI_VERSION}\nplugin sample@1.0.0\n`);
+          expect(output).toStartWith(`samplectl 2.3.4\ndoctor ${DOCTOR_CLI_VERSION}\nplugin alpha@0.0.1\n`);
           expect(output).toContain(`os ${process.platform} `);
           expect(output).not.toContain("kubernetes");
         } else {

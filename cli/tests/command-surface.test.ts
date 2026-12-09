@@ -18,8 +18,11 @@ import { testPlugin } from "./fixtures/test-plugin";
 process.env.NO_COLOR = "1";
 
 const roots: string[] = [];
+const originalHome = process.env.DOCTOR_HOME;
 const originalConfig = process.env.DOCTOR_CONFIG;
 afterEach(() => {
+  if (originalHome === undefined) delete process.env.DOCTOR_HOME;
+  else process.env.DOCTOR_HOME = originalHome;
   if (originalConfig === undefined) delete process.env.DOCTOR_CONFIG;
   else process.env.DOCTOR_CONFIG = originalConfig;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -41,9 +44,9 @@ function workingDir(): string {
 
 interface CliResult { exitCode: number; stdout: string; stderr: string }
 
-/** 同进程执行 CLI。withPlugin 对应 plugin-cli fixture 的 startDoctor({ plugin })。 */
+/** 同进程执行 CLI。withPlugin 对应 plugin-cli fixture 的 startDoctor({ plugins: [testPlugin] })。 */
 async function run(args: string[], options: { withPlugin?: boolean; cwd?: string } = {}): Promise<CliResult> {
-  const distribution = options.withPlugin ? { plugin: testPlugin } : {};
+  const distribution = options.withPlugin ? { plugins: [testPlugin] } : {};
   let stdout = "";
   let stderr = "";
   const writeOut = spyOn(process.stdout, "write").mockImplementation(chunk => { stdout += String(chunk); return true; });
@@ -51,7 +54,8 @@ async function run(args: string[], options: { withPlugin?: boolean; cwd?: string
   const previousExitCode = process.exitCode;
   process.exitCode = 0;
   // 隔离用户环境里的继承配置；显式 --config 的用例不受影响
-  process.env.DOCTOR_CONFIG = join(workingDir(), "config.yaml");
+  process.env.DOCTOR_HOME = workingDir();
+  process.env.DOCTOR_CONFIG = join(process.env.DOCTOR_HOME, "config.yaml");
   const previousCwd = process.cwd();
   process.chdir(options.cwd ?? workingDir());
   const capture = (command: Command): void => {
@@ -607,7 +611,7 @@ describe("command help", () => {
   });
 
   test("model is absent from the command catalog", () => {
-    expect(createDoctorProgram({ plugin: testPlugin }).commands.some(cmd => cmd.name() === "model")).toBe(false);
+    expect(createDoctorProgram({ plugins: [testPlugin] }).commands.some(cmd => cmd.name() === "model")).toBe(false);
   });
 
   test("mem uses PyHeap without exposing backend selection or historical modes", async () => {

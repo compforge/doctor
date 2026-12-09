@@ -1,9 +1,8 @@
 import { lstatSync } from "node:fs";
-import type { PluginDefinition } from "@compforge/doctor-plugin";
 import { reportError } from "./error-report";
 import { withoutShadowedDefaults } from "./option-sources";
 import { CommandContext, CommandInputError } from "../command";
-import { selectPlugin } from "../plugin";
+import { selectPlugin, type PluginSources } from "../plugin";
 
 import { useLogger } from "../terminal/log";
 import type { CommandDeliveryOptions } from "./delivery";
@@ -18,7 +17,7 @@ export type CommandOptions = WorkingProfileOptions & CommandDeliveryOptions & {
 };
 
 /** Only the root resolves profile and host settings; each spec prepares its own requirements. */
-export function prepareCommand(opts: CommandOptions, printProfile: boolean, plugin?: PluginDefinition, defaultRef?: string): CommandContext {
+export function prepareCommand(opts: CommandOptions, printProfile: boolean, plugins?: PluginSources): CommandContext {
   // Reject an occupied explicit output before profile/Plugin preparation or remote work.
   if (opts.output && lstatSync(opts.output, { throwIfNoEntry: false })) {
     throw new CommandInputError(`--output 已存在：${opts.output}`);
@@ -29,7 +28,7 @@ export function prepareCommand(opts: CommandOptions, printProfile: boolean, plug
   const context = new CommandContext({}, {
     name: resolved.name, configPath: resolved.configPath, value: resolved.profile,
   }, {
-    loadPlugin: async () => (await selectPlugin(plugin, resolved.profile.plugin, defaultRef))?.plugin,
+    loadPlugin: async () => (await selectPlugin(plugins, resolved.profile.plugin))?.plugin,
     environment: { kubeconfig: opts.kubeconfig, context: opts.context },
     format: opts.format, output: opts.output, yes: opts.yes,
     onError: (error, command) => reportError(error, { context: command, summary: "fatal", plugin: context.pluginIdentity }),
