@@ -73,7 +73,7 @@ for (const variant of ["defaults", "explicit", "partial", "trace-provider", "unr
         kubeconfig: { kubeconfig, source: "flag" }, channel: { available: true, client: ok },
       }
     }, {
-      name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig } }, pluginConfig: {},
+      name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig } },
     }, { plugin: activePlugin, format: "summary" });
     const ensure = spyOn(context, "ensureEnvironment").mockResolvedValue(undefined);
     let discoveries = 0;

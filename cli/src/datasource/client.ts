@@ -11,7 +11,7 @@ export async function borrowServiceClient<C extends Client>(
   service: string, capability: Pick<ServiceDataSource, "access">, source: PluginDataSource<C>,
 ): Promise<C> {
   const context = await openPluginContext(executor, collect.kubernetes, {
-    clients: command.clients, config: command.profile.pluginConfig,
+    clients: command.clients,
     service: command.plugin.services.find(service)!,
     capability: { access: capability.access ?? {} },
   });

@@ -19,7 +19,7 @@ export function makeSecretConfigurationProbe(service: string, source: ServiceSec
       const started = performance.now();
       try {
         const context = await openPluginContext(ctx.executor, ctx.config.kube, {
-          clients: ctx.command.clients, config: ctx.command.profile.pluginConfig, resources: ctx.resources,
+          clients: ctx.command.clients, resources: ctx.resources,
           service: ctx.command.plugin.services.find(service)!, capability: { access: source.access },
         });
         try {

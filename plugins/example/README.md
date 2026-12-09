@@ -12,9 +12,7 @@ The API Service contributes a shared connectivity Case through `Service.cases`; 
 The Worker's `healthcheck.*` references that source. Running `doctor health --service example-worker` requires
 a matching deployment and checks the API from the Worker container; it does not use the Doctor Host's network path.
 
-The Worker's database source reads `database.host`, `port` (default 3306), `database`, `user`, and
-`password` from the Plugin profile configuration. The Plugin interprets these fields during Client
-initialization; Doctor Core manages the Client lifecycle without selecting a configuration Pod.
+The Worker reads the `worker` database on port 3306 of the `example-mysql` Service in its namespace, using the selected profile’s `db.user` and `db.password`.
 
 The workspace version identifies both Plugin code and bundled Skills. Run
 `make bump-plugin-version PLUGIN=example` whenever either content set changes.

@@ -108,7 +108,7 @@ for (const variant of ["default", "profile", "cli"] as const) test(`log timePadd
   const ok = { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 1, timedOut: false, command: [] };
   const context = new CommandContext({ kubernetes: { kubeconfig: { kubeconfig, source: "flag" }, channel: { available: true, client: ok } } }, {
     name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig },
-      ...(variant !== "default" ? { log: { timePadding: "5m" } } : {}) }, pluginConfig: {},
+      ...(variant !== "default" ? { log: { timePadding: "5m" } } : {}) },
   }, { plugin: { id: "padding-fixture", version: "1", services: createServiceCatalog([{ ...logService(),
     extensions: [traceExtension({ access: {}, endpoint: { host: "unused", port: 80 },
       resolve: async () => ({ traceId: "trace-a", resolvedAs: "trace_id" }) })],

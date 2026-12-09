@@ -195,7 +195,7 @@ export async function prepareLivePerf(opts: PerfCliOpts, config: PerfConfig, plu
       const provider = caseRunnerProvider(plugin.services, target.service.name, source.sourceId);
       const cases = mix.routes.filter(route => route.choice.source === source).map(route => route.choice.item);
       const directory = discoverTenantDirectory(plugin.services, (owner, extension) => openPluginContext(executor, kube.kubernetes, {
-        config: context.profile.pluginConfig, service: owner, endpoint: extension.endpoint, capability: extension,
+        service: owner, endpoint: extension.endpoint, capability: extension,
         clients: context.clients, signal: context.signal, environment,
       }), { commandContext: context });
       const command = await prepareRunnerCommand(provider.factory, cases, rows, context, directory, "Perf");
@@ -207,7 +207,7 @@ export async function prepareLivePerf(opts: PerfCliOpts, config: PerfConfig, plu
       }
       // Lazy access: Engine owns the setup boundary and QPS=0 never enters this factory.
       const adapter = perfAdapterFromCaseFactory(`${target.service.name}/${source.sourceId}`, async () => {
-        const managed = await openPluginContext(executor, kube.kubernetes, {command, config:context.profile.pluginConfig,
+        const managed = await openPluginContext(executor, kube.kubernetes, {command,
           service:target.service, endpoint:provider.factory.endpoint, capability:provider.factory,
           clients:context.clients, signal:context.signal, environment});
         contexts.push(managed);

@@ -34,7 +34,7 @@ for (const ids of [["a", "b", "none", "broken"], ["none"], ["broken"], ["a", "br
     const service = { ...logService("controller"), logs: undefined, extensions: [extension, traceExtension({ access: {}, endpoint: { host: "unused", port: 80 },
       resolve: async (_context, id) => ({ traceId: `trace-${id}`, resolvedAs: "biz_id" }) })] };
     const context = new CommandContext({ kubernetes: { kubeconfig: { kubeconfig, source: "flag" }, channel: { available: true, client: ok } } }, {
-      name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig } }, pluginConfig: {},
+      name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig } },
     }, { format: "summary", plugin: { id: "fixture", version: "1", services: createServiceCatalog([service, { ...logService("worker"), extensions: [] }]) } });
     const ensure = spyOn(context, "ensureEnvironment").mockResolvedValue(undefined);
     const discovered: string[] = [];

@@ -18,7 +18,7 @@ export function makePluginInspectProbe(service: ServiceDefinition, declaration: 
     }),
     run: async (ctx, _facts, config) => {
       const managed = await openPluginContext(ctx.executor, config.kube, {
-        config: ctx.command.profile.pluginConfig, signal: ctx.command.signal,
+        signal: ctx.command.signal,
         service, capability: declaration,
       });
       ctx.log(`[inspect] ${title}: start`);

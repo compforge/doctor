@@ -26,7 +26,7 @@ for (const variant of ["collected", "partial", "failed", "raw", "reuse", "collec
     const ok = { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 1, timedOut: false, command: [] };
     let queries = 0;
     const context = new CommandContext({ kubernetes: { kubeconfig: { kubeconfig, source: "flag" }, channel: { available: true, client: ok } } }, {
-      name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig } }, pluginConfig: {},
+      name: "test", configPath: "", value: { readonly: true, namespace: "test", kube: { kubeconfig_path: kubeconfig } },
     }, { format: "summary", plugin: { id: "objects", version: "1", services: createServiceCatalog([{
       ...logService(), logs: {  identityRelations: { biz_id: ["carrier_id"] } },
       extensions: [allRequestWorkloads(), ...(variant === "raw" ? [] : [inspectExtension({ access: {}, accepts: ["biz_id"], expands: ["carrier_id"], provides: ["reference"],

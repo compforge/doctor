@@ -35,7 +35,6 @@ export interface CommandProfile {
   readonly name: string;
   readonly configPath: string;
   readonly value: Profile;
-  readonly pluginConfig: Readonly<Record<string, unknown>>;
 }
 
 export interface CommandPluginServices {
@@ -116,7 +115,6 @@ export class CommandContext {
       name: "default",
       configPath: "",
       value: { readonly: true },
-      pluginConfig: {},
     },
     readonly options: CommandContextOptions = {},
   ) {
@@ -163,7 +161,7 @@ export class CommandContext {
     this.#pluginPromise ??= (async () => {
       const plugin = this.#plugin ?? await this.options.loadPlugin?.();
       this.#plugin = plugin;
-      plugin?.validateConfig?.(this.profile.pluginConfig);
+      plugin?.validateConfig?.({});
       if (plugin) this.registerPluginServices(plugin.id, plugin.services.services.map((service) => service.name));
       return plugin;
     })();

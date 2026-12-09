@@ -81,7 +81,7 @@ Command 输入使用 `services: string[]`，一个 Service 也是长度为 1 的
 
 ```text
 validate domain input
-  → required Plugin capability + validated Plugin config
+  → profile-selected Plugin + required capability
   → declared Host / Kubernetes environment
   → selected Target + scoped capability declarations
   → domain work or child Command.run calls

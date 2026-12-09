@@ -13,7 +13,7 @@ const delay = () => new Promise<void>((resolve) => setTimeout(resolve, 1));
 
 test("one batch uses eight global log slots regardless of item concurrency", async () => {
   for (const concurrency of [2, 5]) {
-    const context = new CommandContext({}, { name: "test", configPath: "", pluginConfig: {}, value: { readonly: true, log: { concurrency: 8 } } });
+    const context = new CommandContext({}, { name: "test", configPath: "", value: { readonly: true, log: { concurrency: 8 } } });
     let collecting = 0, peakCollect = 0, logging = 0, peakLog = 0, captures = 0;
     const disposed: string[] = [];
     const access: KubernetesPodLogAccess = {

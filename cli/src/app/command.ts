@@ -22,6 +22,7 @@ export function commandExitCode(result: CommandResult<unknown>): number {
 
 export type CommandRuntime = {
   plugin?: PluginDefinition;
+  defaultRef?: string;
   printProfile?: boolean;
   logLevel?: Distribution["logLevel"];
 };
@@ -45,7 +46,7 @@ async function executeCommand<Input extends CommandInput, Output>(
   runtime: CommandRuntime,
 ): Promise<void> {
   try {
-    const context = prepareCommand(opts, runtime.printProfile ?? true, runtime.plugin);
+    const context = prepareCommand(opts, runtime.printProfile ?? true, runtime.plugin, runtime.defaultRef);
     input = withoutShadowedDefaults(input, context.profile.value);
     let finalizing = false;
     const interrupt = () => {
@@ -54,7 +55,10 @@ async function executeCommand<Input extends CommandInput, Output>(
     process.on("SIGINT", interrupt);
     try {
       let result: CommandResult<Output>;
-      try { result = await spec.run(context, input); }
+      try {
+        if (context.profile.value.plugin) await context.resolvePlugin();
+        result = await spec.run(context, input);
+      }
       catch (error) {
         reportError(error, { context: recordCommandError(error, spec.name), summary: "fatal" });
         result = { status: CommandStatus.Failed, artifacts: [], error };

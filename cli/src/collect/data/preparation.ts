@@ -62,7 +62,6 @@ export async function prepareDataAccess(
       }
       if (!context) {
         managed = await openPluginContext(executor, config.kube, {
-          config: command.profile.pluginConfig,
           databaseIdentity: config.fallbackIdentity,
           service: declared.service,
           capability: declared.extension,

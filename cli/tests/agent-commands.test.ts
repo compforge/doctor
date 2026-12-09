@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
@@ -79,9 +79,11 @@ test("Agent command passes shell-sensitive arguments through unchanged", () => {
   }
 });
 
-test("Agent command rejects a different Plugin before creating an executable entry", () => {
-  expect(() => prepareAgentCommands({ samplectl: {
-    name: "samplectl", plugin: "other@1.0.0",
-  } }, plugin, { profileName: "chosen", configPath: "/missing/config" }))
-    .toThrow("requires the current Plugin");
+test("Agent command binds the exact Plugin selected for this session", () => {
+  const prepared = prepareAgentCommands({ samplectl: {name: "samplectl", plugin: "other@1.0.0"} },
+    plugin, { profileName: "chosen", configPath: "/missing/config" });
+  try {
+    const bin = prepared.shellEnv.PATH!.split(":")[0]!;
+    expect(JSON.parse(readFileSync(join(dirname(bin), "samplectl.json"), "utf8")).plugin).toBe("sample@1.0.0");
+  } finally { prepared.dispose(); }
 });

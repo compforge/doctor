@@ -1,6 +1,6 @@
 # Knowledge
 
-`doctor knowledge` 组织当前 Plugin 和 Service 声明的静态知识，不加载 profile，不准备集群、
+`doctor knowledge` 组织当前 Plugin 和 Service 声明的静态知识，按 profile 选择本地 Plugin，无需准备集群、
 数据库或其它 Target 访问，也不调用 Extension。知识定义随 Plugin 版本交付；它提供解释与调查
 方向，现场结论仍需 trace、log、data 等证据。
 

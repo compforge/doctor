@@ -9,7 +9,7 @@ import type { CaseDataset } from "./params";
 export async function prepareRunnerCommand(factory: CaseRunnerFactory, cases: readonly Case[], rows: CaseDataset,
   context: CommandContext, directory: TenantDirectory, label: string): Promise<CommandInvocation | undefined> {
   const requirement = factory.requestIdentity;
-  const configured = requirement?.configured(context.profile.pluginConfig) ?? {};
+  const configured = requirement?.configured({}) ?? {};
   const needsPair = requirement && cases.some(item => requirement.requiredFor?.(item) ?? true);
   const needs = new Set(cases.flatMap(item => Object.entries(item.params ?? {})
     .filter(([name, param]) => !Object.hasOwn(rows[0] ?? {}, name) && param.default === undefined)

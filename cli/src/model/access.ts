@@ -94,7 +94,6 @@ async function prepareModelDiscovery(
   ) => {
     // Each capability owns its access requirements, including optional port-forward access.
     const context = await openPluginContext(executor, kube, {
-      config: options.commandContext?.profile.pluginConfig,
       service: service,
       endpoint,
       capability,
@@ -113,7 +112,6 @@ async function prepareModelDiscovery(
 
   try {
     const directory = discoverTenantDirectory(options.plugin.services, (service, extension) => openPluginContext(executor, kube, {
-      config: options.commandContext?.profile.pluginConfig,
       service,
       endpoint: {
         host: options.tenantDirectoryService?.trim() || extension.endpoint.host,

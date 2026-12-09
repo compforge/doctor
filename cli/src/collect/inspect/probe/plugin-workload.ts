@@ -54,7 +54,6 @@ export function makePluginWorkloadProbe(
     }),
     run: async (ctx, facts, config) => {
       const managed = await openPluginContext(ctx.executor, config.kube, {
-        config: ctx.command.profile.pluginConfig,
         signal: ctx.command.signal,
         service: service,
         capability: declaration,

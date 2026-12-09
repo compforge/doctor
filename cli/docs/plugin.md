@@ -36,26 +36,20 @@ plugins/<plugin>/            可独立构建、归档和分发的具体 Plugin �
 `PluginDefinition`，不引用具体 Plugin；根目录发行构建和 Host loader 分别负责在编译期、运行期
 取得具体实现，collect 不感知来源。
 
-持久化模型只包含两个事实：
+Host 按产品 ID 安装精确版本的代码和 Skills。每条命令解析一次当前 profile 的插件选择。同一 Host 的并发调用可以选择不同产品。
 
-1. Doctor Host 已安装哪些 `plugin@version`；
-2. Doctor Host 当前加载哪个精确插件版本。
-
-Plugin 安装/加载是 Host 级生命周期，profile 只选择诊断环境并提供该环境下的 Plugin config。两者正交，
-不增加 Package / Instance / Binding 或常驻插件进程。
-
-```text
-Plugin archive ──install──> ~/.doctor/plugins/<plugin>/<version>/
-                                      │
-                         active.json ─┘
-                              ├── PluginDefinition ──> ServiceCatalog ──> collect
-                              └── Skills ─────────────────────────────> local doctor chat
-
-Profile ──> target / access / Plugin-owned config
+```yaml
+profiles:
+  staging:
+    plugin: sample
 ```
 
-一个 Plugin 可同时携带多个 Service 和多个 Skill。切换 profile 只改变它们面对的环境、权限和配置，
-不会加载或卸载 Plugin。当前加载一个业务 Plugin，不为多个业务 Plugin 的并行组合设计额外生命周期。
+1. 显式配置 `profile.plugin` 时，加载这个 ID；找不到就列出候选并结束。
+2. 只有一个可用 ID 时自动选用它。
+3. 多个 ID 共存时，使用发行版指定的默认插件（通常是内嵌插件）。无默认时提示设置 profile。
+
+内嵌版本优先，同一 ID 的安装版本由 Host 管理。`--distribution` 可指定精确的默认版本。
+切换 profile 只改变本次命令的选择。`doctor plugin` 离线展示选中的 ID、版本和来源。
 
 ## 流程
 
@@ -65,8 +59,8 @@ Plugin archive 使用 tar/tar.gz；所有归档来源统一落到同一安装目
 
 ```text
 ~/.doctor/plugins/
-├── active.json
 └── sample/
+    ├── active.json
     └── 1.2.0/
         ├── plugin.json
         ├── plugin.mjs
@@ -120,38 +114,23 @@ doctor plugin install ./sample-1.2.0.doctor-plugin.tar.gz
 doctor plugin uninstall sample@1.2.0
 ```
 
-`install` 是面向用户的一步式“安装并加载”操作：
+`install` 是面向用户的一步式“安装并选择该产品版本”操作：
 
 1. 在临时目录解包，读取并校验 manifest、Doctor 版本兼容性和所有资源路径；
 2. 按 `contentDigest` 校验实际 ESM/Skill payload，加载代码入口并校验 `PluginDefinition` 的身份、
    Service/capability 结构和跨 Service 引用，扫描 Skill 的基础元数据并附加 runtime view；
 3. 原子移动到 `~/.doctor/plugins/<id>/<version>/`；目标版本已存在时不原地覆盖；
-4. 在安装完全成功后把精确 `id@version` 原子写入 `~/.doctor/plugins/active.json`；
+4. 在安装完全成功后把精确 `id@version` 原子写入 `~/.doctor/plugins/<id>/active.json`；
 5. 已加载同一 Plugin 的旧版本时替换 Host 级引用，但保留旧版本目录。
 
 安装时生成 Host-owned `.doctor-install.json`，封存归档、manifest 与实际 payload 的摘要；后续每次加载
 都在 import Plugin 代码前重新校验。安装目录中的版本内容不可变。失败发生在 active state 更新前，不改变当前可用版本；旧版本由
-`uninstall` 显式清理，不隐含在 install 中。卸载当前版本时同时清除 Host 级 active state。
-
-profile 可提供随环境变化的 Plugin config，但不保存 Plugin 身份：
-
-```yaml
-profiles:
-  sample:
-    plugin:
-      config:
-        region: example
-```
-
-`config` 由 Core 原样保存并只放进已加载 Plugin 的调用上下文。Core 不根据其中字段推导 Target 或权限；
-Plugin 通过 `validateConfig` 在命令准备阶段校验自己的 schema，校验完成前不会开始 Target 访问。
+`uninstall` 显式清理，不隐含在 install 中。卸载当前版本时清除该产品的当前版本引用，仍有安装版本时使用其中版本号最高的版本。
 
 ### 命令运行
 
 `doctor plugin` 是离线发现入口，展示采集命令实际使用的 Plugin 与 Service Catalog，支持 text/json/summary。
-它复用“入口注入优先，否则加载 Host active 版本”的规则，不扫描未激活版本，也不准备 profile、
-调用业务 capability 或访问目标环境。来源 `injected` 表示由 composition root 提供（通常是内嵌，
-也可能是调用方动态加载），`installed` 表示本机激活的安装版本。Service 的 Extension/Detector
+它使用命令的 profile，仅加载本机插件元数据与代码，无需访问 Kubernetes 或执行 capability。Service 的 Extension/Detector
 名称直接投影自声明；这些名称不是 CLI 命令清单，Catalog 存在也不代表现场可达。
 
 `doctor plugin --service <name>` 按逻辑 Service 身份筛选并展示详情；未知 Service 报错，不返回伪装成功的
@@ -170,7 +149,7 @@ Knowledge 只记录业务知识，包括业务概念、规则、服务机制与�
 
 `doctor plugin` 展示 Plugin 身份、说明与服务索引，指定 Service 后仅展示所属 Plugin 身份与服务声明。
 文本、Summary 和 JSON 均不展开 Knowledge。`-f summary` 只展示身份、别名、说明与上游关系；
-默认 `text` 和显式 `json` 在指定 Service 时包含诊断能力声明。输出无需准备 profile 或 Target 访问。
+默认 `text` 和显式 `json` 在指定 Service 时包含诊断能力声明。输出只读取本地 profile 和插件，无需访问 Target。
 
 ```bash
 doctor plugin
@@ -189,7 +168,7 @@ Service 的 `description` 解释职责，Workload 的 `description` 解释运行
 说明文字由 Plugin 作者负责保持无敏感信息；加载 Plugin 仍执行受信任模块的导入，并非不可信代码沙箱。
 CLI 的命令与发行名称归 composition root，Service 不保存可执行命令字符串。
 
-CLI composition root 从 Doctor Host 的 active state 加载精确 Plugin 版本：
+CLI composition root 按当前 profile 和发行默认选择精确 Plugin 版本：
 
 1. 校验 active ref 的版本仍存在，并加载 Plugin 代码与 Skill；
 2. Skill name 冲突时直接报错，不按加载顺序静默覆盖；
@@ -209,16 +188,11 @@ Plugin 是 Doctor Host 的本地状态。CLI 不向远端执行环境隐式上�
 
 ### 升级与回退
 
-升级不需要独立状态机：install 新版本成功后，将 Host 的精确版本引用从旧版切到新版。旧版本仍在时，
+升级不需要独立状态机：install 新版本成功后，将该产品的精确版本引用从旧版切到新版。旧版本仍在时，
 重新 install 对应归档即可回退。进程启动后不监听目录变化；正在运行的命令或 chat 继续使用启动时解析的
 版本，新版本在下一次进程启动时生效。
 
 ## 关键设计
-
-### Plugin 生命周期与 profile 正交
-
-Doctor Host 负责 Plugin 的安装、加载和版本身份；profile 负责目标环境、凭据和该环境下的 Plugin config。
-切换 profile 不改变代码与 Skills，安装或卸载 Plugin 也不改写任何 profile。
 
 ### 确定性能力与 Skill 共用版本生命周期
 

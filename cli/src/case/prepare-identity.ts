@@ -10,7 +10,7 @@ export async function resolveCaseProducerTenant(context: CommandContext, produce
   input: { tenantId?: string }, directory: TenantDirectory,
   selection: Pick<Parameters<typeof resolveCaseRequestIdentity>[0], "promptTenant" | "interactive"> = {},
 ): Promise<string | undefined> {
-  const tenantId = input.tenantId?.trim() || producer.requestTenant!.configured(context.profile.pluginConfig)?.trim();
+  const tenantId = input.tenantId?.trim() || producer.requestTenant!.configured({})?.trim();
   return (await resolveTenant({ tenantId, directory, commandContext: context, scope: "case-identity",
     interactive: selection.interactive, prompt: selection.promptTenant,
     promptTitle: "[case] 选择探测使用的租户：" }))?.id;
@@ -21,7 +21,7 @@ export function resolveCaseProducerIdentity(context: CommandContext, producer: C
   input: { tenantId?: string; userId?: string }, directory: TenantDirectory,
   selection: Pick<Parameters<typeof resolveCaseRequestIdentity>[0], "promptTenant" | "promptUser" | "interactive"> = {},
 ): Promise<Required<CommandInvocation> | undefined> {
-  const configured = producer.requestIdentity!.configured(context.profile.pluginConfig);
+  const configured = producer.requestIdentity!.configured({});
   const tenantId = input.tenantId?.trim() || configured.tenantId?.trim();
   // A user belongs to its configured tenant; a CLI tenant override must not reuse a different tenant's user.
   const sameTenant = !configured.tenantId?.trim() || tenantId === configured.tenantId.trim();

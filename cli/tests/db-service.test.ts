@@ -74,7 +74,7 @@ test("store, db and business consumers share a source without configuration Pods
       expect(access.mock.calls[0]![2]).toBe("logical-api");
     } finally { access.mockRestore(); }
     const business = await openPluginContext(executor, { namespace: "app" }, {
-      clients: command.clients, config: command.profile.pluginConfig,
+      clients: command.clients,
       service: {
         name: "logical-api",
         component: { name: "fixture", repository: { forge: { name: "test" }, path: "fixtures/app" } },

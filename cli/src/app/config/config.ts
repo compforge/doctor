@@ -1,3 +1,4 @@
+import { PLUGIN_ID_PATTERN } from "../../plugin/manifest";
 import { parseDuration } from "@compforge/harness-toolbox/duration";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -43,7 +44,7 @@ function optionalMap(value: unknown, label: string): Record<string, unknown> | u
 
 function validateProfileShape(value: unknown, name: string): Profile {
   const profile = objectValue(value, `profile '${name}'`);
-  if (typeof profile.readonly !== "boolean") {
+  if (profile.readonly !== undefined && typeof profile.readonly !== "boolean") {
     throw new Error(`profile '${name}'.readonly must be a boolean`);
   }
   optionalScalar(profile.server, "string", `profile '${name}'.server`);
@@ -54,8 +55,9 @@ function validateProfileShape(value: unknown, name: string): Profile {
     optionalScalar(kube.kubeconfig_path, "string", `profile '${name}'.kube.kubeconfig_path`);
     optionalScalar(kube.debug_image, "string", `profile '${name}'.kube.debug_image`);
   }
-  const plugin = optionalMap(profile.plugin, `profile '${name}'.plugin`);
-  if (plugin?.config !== undefined) objectValue(plugin.config, `profile '${name}'.plugin.config`);
+  if (profile.plugin !== undefined && (typeof profile.plugin !== "string" || !PLUGIN_ID_PATTERN.test(profile.plugin))) {
+    throw new Error(`profile '${name}'.plugin must be a plugin ID`);
+  }
 
   const stringMaps = ["db", "redis", "registry", "llm"] as const;
   for (const field of stringMaps) {
@@ -109,7 +111,7 @@ function validateProfileShape(value: unknown, name: string): Profile {
       for (const key of ["username", "password"]) optionalScalar(endpoint[key], "string", `profile '${name}'.${path}.${key}`);
     }
   }
-  return profile as unknown as Profile;
+  return { readonly: true, ...profile } as Profile;
 }
 
 function parseConfig(data: unknown, path: string): Config {

@@ -40,7 +40,7 @@ test("profile beats Distribution defaults across the domain-input adapter", () =
   const profile: Profile = { readonly: true, namespace: "profile-ns", overview: { sample_count: 9 } };
   const options = withoutShadowedDefaults(domainInput(parsedOptions()), profile);
   expect(overviewSampleCount(options.sampleCount, profile.overview?.sample_count)).toBe(9);
-  expect(resolveCollectNamespace(options, { name: "test", configPath: "unused", value: profile, pluginConfig: {} }))
+  expect(resolveCollectNamespace(options, { name: "test", configPath: "unused", value: profile }))
     .toEqual({ namespace: "profile-ns", source: "profile:test" });
   expect(options.collect).toBe(false);
 });

@@ -69,7 +69,6 @@ test("standalone commands isolate decisions while collect reuses one namespace d
     name: "test",
     configPath: "",
     value: { readonly: true },
-    pluginConfig: {},
   });
   const collectContext = createContext();
   const standaloneContext = createContext();

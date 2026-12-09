@@ -37,7 +37,7 @@ export const caseListCommand = defineCommand<CaseListInput, void>({
       const invoke = createPluginOperationInvoker(context, executor, kube.kubernetes);
       const directory = discoverTenantDirectory(plugin!.services, (service, extension) =>
         openPluginContext(executor, kube.kubernetes, {
-          config: context.profile.pluginConfig, service, endpoint: extension.endpoint, capability: extension,
+          service, endpoint: extension.endpoint, capability: extension,
           signal: context.signal, clients: context.clients,
         }), { commandContext: context });
       return {

@@ -41,7 +41,7 @@ test("Case sources statically reference owned Operations without runner callback
 test("live perf requires a metric source before loading the plugin or selecting cases", async () => {
   let loaded = false;
   const context = new CommandContext({}, {
-    name: "qa", configPath: "/tmp/qa.yaml", pluginConfig: {}, value: {readonly: true},
+    name: "qa", configPath: "/tmp/qa.yaml", value: {readonly: true},
   }, { loadPlugin: async () => { loaded = true; throw new Error("unexpected plugin load"); } });
   for (const qps of ["0", "1"]) {
     const result = await perfCommand.run(context, { qps });
@@ -83,10 +83,10 @@ test("two Chat Cases share identity; external metrics and offline replay preserv
     if (response === "error") return new Response("upstream failed", { status: 503 });
     return Response.json({ status: "success", data: { resultType: "vector", result: response === "missing" ? [] : [{ metric: {}, value: [Number(url.searchParams.get("time")), "0"] }] } });
   } });
-  const context = new CommandContext({}, { name: "test", configPath: "", pluginConfig: {}, value: { readonly: true, metricdb: { url: server.url.toString() } } },
+  const context = new CommandContext({}, { name: "test", configPath: "", value: { readonly: true, metricdb: { url: server.url.toString() } } },
     { loadPlugin: async () => { throw new Error("offline replay must not load Plugin"); } });
   const artifactPaths: string[] = [];
-  const noSource = new CommandContext({}, { name: "test", configPath: "", pluginConfig: {}, value: { readonly: true } });
+  const noSource = new CommandContext({}, { name: "test", configPath: "", value: { readonly: true } });
   try {
     const cases = { caseset: "chat", cases: [{ id: "greeting", input: { query: "你好" } }, { id: "python", input: { query: "用 Python 计算下 1+1" } }] };
     const run = await new Engine({ service, graph: graphFromServices([service]).toJSON(), caseSet: cases,
@@ -239,7 +239,7 @@ test("QPS zero observes all registered observations without Kubernetes, identity
     {...definition,cases:[{id:"chat.cases",operation:operation.id(),load:()=>{throw new Error("纯观测不应加载 Case")}}]},
     {...definition,name:"other",operations:[other],cases:[],observes:[depth],workloads:[{name:"main",observes:[depth],platform:"kubernetes",location:{kind:"service",name:"worker"}}]},
   ])};
-  const context=new CommandContext({}, {name:"production",configPath:"",pluginConfig:{},value:{readonly:true,
+  const context=new CommandContext({}, {name:"production",configPath:"",value:{readonly:true,
     namespace:"production",metricdb:{url:server.url.toString()}}}, {plugin});
   try {
     const interactive = spyOn(policy, "isInteractive").mockReturnValue(true);
@@ -348,7 +348,7 @@ test("metric preflight detects backend without querying application metrics", as
     expect(response).toBeDefined(); return response!;
   } });
   const missing = new CommandContext({});
-  const context = new CommandContext({}, {name:"test",configPath:"",pluginConfig:{},value:{readonly:true,
+  const context = new CommandContext({}, {name:"test",configPath:"",value:{readonly:true,
     metricdb:{url:server.url.toString()}}});
   try {
     const unavailable = await preparePerfMetrics([operation], missing, undefined);
@@ -393,7 +393,7 @@ test("natural observation preserves independent observed, missing and failed RED
   const plugin = {id:"fixture",version:"1",services:createServiceCatalog([{...definition,operations:[red],
     cases:[{id:"chat.cases",operation:red.id(),load:()=>[{caseset:"chat",cases:[{id:"natural",input:{}}]}]}],
   }])};
-  const context = new CommandContext({}, {name:"test",configPath:"",pluginConfig:{},value:{readonly:true,
+  const context = new CommandContext({}, {name:"test",configPath:"",value:{readonly:true,
     metricdb:{url:server.url.toString()}}},{plugin});
   try {
     const result = await perfCommand.run(context,{qps:"0",hold:"0.02"});

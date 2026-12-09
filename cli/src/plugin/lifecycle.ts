@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -32,7 +32,7 @@ function writeActivePluginRef(ref: string | undefined, installRoot: string): voi
     if (existsSync(path)) rmSync(path);
     return;
   }
-  const temporary = `${path}.tmp-${process.pid}`;
+  const temporary = `${path}.tmp-${randomUUID()}`;
   writeFileSync(temporary, `${JSON.stringify({ schemaVersion: 1, ref }, null, 2)}\n`, { mode: 0o600 });
   renameSync(temporary, path);
 }
@@ -62,7 +62,7 @@ export async function installPlugin(
       ) {
         throw new Error(`Plugin ${ref} is already installed with different content`);
       }
-      writeActivePluginRef(ref, installRoot);
+      writeActivePluginRef(ref, dirname(destination));
       return { ref, path: destination, installed: false };
     }
     writeFileSync(join(temporary, ".doctor-install.json"), `${JSON.stringify({
@@ -74,7 +74,7 @@ export async function installPlugin(
     }, null, 2)}\n`, { mode: 0o600 });
     mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
     renameSync(temporary, destination);
-    writeActivePluginRef(ref, installRoot);
+    writeActivePluginRef(ref, dirname(destination));
     return { ref, path: destination, installed: true };
   } finally {
     if (existsSync(temporary)) rmSync(temporary, { recursive: true, force: true });
@@ -84,6 +84,7 @@ export async function installPlugin(
 export function uninstallPlugin(ref: string, installRoot = pluginInstallRoot()): string {
   const destination = installedPluginPath(ref, installRoot);
   if (!existsSync(destination)) throw new Error(`Plugin is not installed: ${ref}`);
+  if (readActivePluginRef(dirname(destination)) === ref) writeActivePluginRef(undefined, dirname(destination));
   if (readActivePluginRef(installRoot) === ref) writeActivePluginRef(undefined, installRoot);
   rmSync(destination, { recursive: true, force: true });
   const parent = dirname(destination);

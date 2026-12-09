@@ -1,7 +1,6 @@
 export type {
   Config,
   DbCredentials,
-  PluginProfileConfig,
   Profile,
   MetricDBProfileConfig,
   RedisProfileConfig,
