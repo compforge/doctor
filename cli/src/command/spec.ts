@@ -42,7 +42,7 @@ export type Command<Input extends CommandInput, Output> = Omit<CommandSpec<Input
 /**
  * @spec CLI and parent commands call the same checked run entry point.
  * @spec Prepare and run share one invocation scope and one idempotency decision; only ready work runs.
- * @spec Every command prepares its own requirements; aggregate calls prepare children independently.
+ * @spec After input validation, resolve the execution tree’s Plugin before any command-specific preparation.
  * @rule User interrupts stop domain work. Preparation and invocation cleanup share the root client lifetime.
  * @link cli/docs/command.md#三阶段生命周期
  * Each invocation owns its artifacts and temporary cleanup; root resources and environment are shared.
@@ -64,6 +64,7 @@ export function defineCommand<Input extends CommandInput, Output, Prepared = Inp
         const captured = await context.artifacts.capture(async (): Promise<CommandResult<Output>> => {
           try {
             return await inCommandScope(context.clientSignal, async (): Promise<CommandResult<Output>> => {
+              await context.resolvePlugin();
               const prepared = await spec.prepare(context, input);
               if (prepared === undefined) context.cancel();
               if (prepared === undefined || context.runSignal.aborted) {

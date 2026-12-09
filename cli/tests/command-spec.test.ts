@@ -52,13 +52,13 @@ test("validation precedes Plugin loading and environment preparation for direct 
   const parent = defineCommand<CommandInput & { value: number }, number>({ name: "parent", prepare: async (_context, input) => input, run: (ctx, input) => child.run(ctx, input) });
   for (const spec of [child, parent]) {
     const result = await spec.run(context, { value: 1 });
+    expect(load).toHaveBeenCalledTimes(spec === parent ? 1 : 0);
     expect(result.status).toBe(CommandStatus.Failed);
     expect(commandExitCode(result)).toBe(2);
     const error = "error" in result ? result.error : undefined;
     expect(error).toBeInstanceOf(CommandError);
     expect(error instanceof CommandError && error.command).toBe("child");
   }
-  expect(load).not.toHaveBeenCalled();
   expect(work).not.toHaveBeenCalled();
   expect(environment.mock.calls.every(([requirements]) => !requirements.kubernetes)).toBe(true);
 });
@@ -75,14 +75,14 @@ test("an error returned by Command.run records its command", async () => {
   expect(commandExitCode(result)).toBe(2);
 });
 
-test("Plugin loading and config validation are shared across sibling calls", async () => {
+test("commands without Plugin requirements share the selected Plugin before their own preparation", async () => {
   const validateConfig = mock(() => { });
   const load = mock(async () => ({ ...plugin, validateConfig }));
   const context = new CommandContext({}, undefined, { loadPlugin: load });
   const command = defineCommand<CommandInput, string>({
     name: "child",
     prepare: async (context, input) => {
-      await prepareCommandRequirements(context, { plugin: { command: "child", needs: [] } });
+      expect(context.plugin.id).toBe("test");
       return input;
     },
     run: async (ctx) => ok(ctx.plugin.id),

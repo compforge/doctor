@@ -60,14 +60,11 @@ async function fixture(options: { span?: string; partial?: boolean; grouped?: bo
 }
 
 async function offline(from: string, input: Partial<TraceInput> = {}) {
-  let loads = 0;
   const context = new CommandContext({}, undefined, {
     environment: { kubeconfig: "/definitely-not-a-kubeconfig" },
-    loadPlugin: async () => { loads++; throw new Error("offline must not load Plugin"); },
   });
   const result = await traceCommand.run(context, { bizIds: [], from, ...input });
   for (const artifact of result.artifacts) roots.push(artifact.path);
-  expect(loads).toBe(0);
   expect(context.inspection.kubernetes).toBeUndefined();
   await context.disposeClients();
   if (result.artifacts.length) {
@@ -88,7 +85,7 @@ test("online span uses trace AND span filters for count and download, and declar
   expect(existsSync(join(dir, "trace.html"))).toBeFalse();
 });
 
-test("full trace persists a forest and node-to-span mapping, node/span drilldown never loads environment or Plugin", async () => {
+test("full trace persists a forest and node-to-span mapping, node/span drilldown uses local evidence", async () => {
   const { dir } = await fixture();
   const tree = json(dir, "tree.json");
   expect(tree.roots).toHaveLength(2);

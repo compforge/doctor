@@ -26,7 +26,7 @@ HTML、Bundle、manifest 和缺省 HTML + Bundle 交付继续可用。默认 HTM
 ```sh
 # 采集一次，保留可复用证据目录
 doctor trace <id> --format manifest -o ./evidence
-# 在已保存证据上选择视角，不加载 Plugin，也不连接 Kubernetes / OpenSearch
+# 在已保存证据上选择视角，无需连接 Kubernetes / OpenSearch
 doctor trace --from ./evidence --view agent --format text
 doctor trace --from ./evidence --node <node-id> --view measurements --format text
 doctor trace --from ./evidence --node <node-id> --view timeline --format json -o ./timeline.json
@@ -40,7 +40,7 @@ Node ID 从 default/agent 文本中的 `nodes` 源引用或 `tree.json` 获取�
 ## 本地分析与边界
 
 `analysis.json` 使用 Doctor snapshot schema 2，保存标准化数据和采集时的 default/agent 展示投影，
-离线不会重新执行业务提取器、Detector 或加载新的 Plugin。节点调用明细可从保存的 Measurements 和调用来源
+离线直接读取保存的提取结果和 Detector 发现。节点调用明细可从保存的 Measurements 和调用来源
 按需准备，再由 Trace Harness 的同一个 View 渲染成 text、JSON、HTML。`view.json` / `view.txt` 保存选中视图，
 根 `views.json` / `views.txt` 汇集批量结果，manifest 只索引文件。
 旧 schema 不做兼容；可用 `--trace-file spans.jsonl` 重新导入原始数据，纯文件导入仅使用通用语义。

@@ -55,7 +55,6 @@ async function executeCommand<Input extends CommandInput, Output>(
     try {
       let result: CommandResult<Output>;
       try {
-        if (context.profile.value.plugin) await context.resolvePlugin();
         result = await spec.run(context, input);
       }
       catch (error) {

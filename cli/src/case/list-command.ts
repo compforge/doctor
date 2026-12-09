@@ -22,7 +22,6 @@ export const caseListCommand = defineCommand<CaseListInput, void>({
   prepare: async (context, input) => {
     if (!["json", "summary"].includes(context.options.format ?? "summary")) throw new CommandInputError("case --list 仅支持 -f json/summary");
     if (context.options.output !== undefined) throw new CommandInputError("case --list 输出到终端，请用 shell 重定向保存");
-    await context.resolvePlugin();
     return input;
   },
   run: async (context, input) => {

@@ -51,7 +51,7 @@ QPS=0 只执行 hold，不进行 setup/warmup/cooldown/cleanup，不初始化业
 回车不结束观测。观测开始前的准备与交互仍按普通命令取消处理；外部 AbortSignal 仍是任务取消。
 手动结束不要求跑满原计划 hold，终端摘要显示实际时长，不能据此宣称验证了原计划。
 
-在线运行（含 QPS=0）需要在当前 profile 配置 `metricdb.url`，或用 `--prometheus <url>` 指定本次地址。缺少地址时，命令在加载 Plugin、选择 Case 和发压前退出。
+在线运行（含 QPS=0）需要在当前 profile 配置 `metricdb.url`，或用 `--prometheus <url>` 指定本次地址。缺少地址时，命令在选择 Case 和发压前退出。
 已配置地址时，开始前检查观测参数并展示覆盖缺口，缺少指标样本时仍保留请求事实。运行期间每 5 秒显示
 已用时间、已发出、已结束和在途请求数，计数来自现有 runner 调用，不改变调度。结束后从 Harness
 实际窗口输出停止原因、hold 时长、完成/成功/中断数与延迟分位数。
@@ -134,7 +134,7 @@ Evidence Bundle 的 `raw/scrape/config.yaml` 保存采集器返回的原始 YAML
 保留窗口、入口、拓扑、注入事实和指标覆盖情况。请求统计及 Case/Facet 分组只在存在注入请求证据时展示。
 QPS=0 的空请求集合不表示系统零流量或零延迟。缺少观测声明、缺样本、查询失败分别保留。
 
-`--from` 只读取保存的事实，不加载 Plugin、Kubernetes、Runner 或指标源，输出写入新 Artifact。
+`--from` 只读取保存的事实，无需连接 Kubernetes、Runner 或指标源，输出写入新 Artifact。
 
 ## 结果边界
 

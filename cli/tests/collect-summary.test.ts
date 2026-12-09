@@ -33,14 +33,14 @@ for (const format of ["summary", "manifest"]) {
   });
 }
 
-test("collect summary rejects output before preparing Plugin or running delegates", async () => {
+test("collect summary rejects output before running delegates", async () => {
   const loadPlugin = spyOn({ load: async () => undefined }, "load");
   const context = new CommandContext({}, undefined, { format: "summary", output: "report", loadPlugin });
   try {
     const result = await createCollectCommand().run(context, { bizIds: [], kinds: ["inspect"] });
     expect(result.status).toBe(CommandStatus.Failed);
     expect("reason" in result && result.reason).toContain("不支持 --output");
-    expect(loadPlugin).not.toHaveBeenCalled();
+    expect(loadPlugin).toHaveBeenCalledTimes(1);
   } finally { await context.disposeClients(); loadPlugin.mockRestore(); }
 });
 
