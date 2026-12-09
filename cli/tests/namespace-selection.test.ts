@@ -1,3 +1,4 @@
+import { kubernetesServiceWorkload } from "@compforge/doctor-plugin";
 import { withInteractionOptions } from "../src/terminal/policy";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
@@ -56,9 +57,19 @@ const SERVICES = JSON.stringify({
     { metadata: { namespace: "app-system", name: "chat-server" } },
     { metadata: { namespace: "app-system", name: "planit-server" } },
     { metadata: { namespace: "default", name: "iam-server" } },
-    { metadata: { namespace: "default", name: "unrelated" } },
+    { metadata: { namespace: "app-system", name: "chat-internal" } },
+    { metadata: { namespace: "default", name: "planit-server" } },
+    { metadata: { namespace: "default", name: "chat" } },
   ],
 });
+
+const plugins = [
+  { name: "agentsphere", services: [
+    { name: "chat", workloads: [kubernetesServiceWorkload("chat-server"), kubernetesServiceWorkload("chat-internal")] },
+    { name: "plan", workloads: [kubernetesServiceWorkload("planit-server", { namespace: "app-system" })] },
+  ] },
+  { name: "platform", services: [{ name: "iam", workloads: [kubernetesServiceWorkload("iam-server")] }] },
+];
 
 describe("Namespace 选择", () => {
   test("解析时 Active 优先，并支持精确名称与关键词", () => {
@@ -72,10 +83,7 @@ describe("Namespace 选择", () => {
     const choices = addNamespacePluginServiceCounts(
       parseNamespaceChoices(NAMESPACES),
       SERVICES,
-      [
-        { name: "agentsphere", services: ["chat-server", "planit-server"] },
-        { name: "platform", services: ["iam-server"] },
-      ],
+      plugins,
     );
 
     expect(namespaceChoiceLabel(choices[0]!))
@@ -154,25 +162,18 @@ describe("Namespace 选择", () => {
       resolved: { namespace: "default", source: "default" },
       executor,
       interactive: true,
-      plugins: [
-        { name: "agentsphere", services: ["chat-server", "planit-server"] },
-        { name: "platform", services: ["iam-server"] },
-      ],
+      plugins,
       prompt: async ({ choices }) => {
         expect(choices[0]?.plugins).toEqual([
           { name: "agentsphere", matched: 2, total: 2 },
           { name: "platform", matched: 0, total: 1 },
         ]);
-        return "app-system";
+        expect(choices.find(choice => choice.name === "z-terminating")?.plugins?.[0]?.matched).toBe(0);
+        return "z-terminating";
       },
     });
 
-    expect(selected).toEqual({
-      namespace: "app-system", source: "prompt", serviceCounts: [
-        { name: "agentsphere", matched: 2, total: 2 },
-        { name: "platform", matched: 0, total: 1 },
-      ],
-    });
+    expect(selected).toEqual({ namespace: "z-terminating", source: "prompt" });
     expect(executor.calls).toEqual([
       ["get", "namespaces", "-o", "json"],
       ["get", "services", "--all-namespaces", "-o", "json"],
@@ -204,7 +205,7 @@ describe("Namespace 选择", () => {
       executor,
       access: new KubernetesAccessContext(executor),
       interactive: true,
-      plugins: [{ name: "agentsphere", services: ["chat-server"] }],
+      plugins,
       prompt: async ({ choices }) => {
         expect(choices[0]?.plugins).toBeUndefined();
         return "app-system";

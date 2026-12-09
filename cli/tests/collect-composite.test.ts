@@ -88,17 +88,11 @@ test("collect delegates concrete work and continues after one command fails", as
   expect((results[2]?.result as { reason?: string }).reason).toBe("trace unavailable");
 });
 
-test.each([
-  [0, 2, CommandStatus.Failed],
-  [1, 2, CommandStatus.Ok],
-  [0, 0, CommandStatus.Ok],
-  [undefined, 2, CommandStatus.Ok],
-] as const)("collect checks Service matches for the selected namespace", async (matched, total, status) => {
+test("collect runs the selected collectors in the namespace confirmed by the user", async () => {
   const interactive = spyOn(terminalPolicy, "isInteractive").mockReturnValue(true);
   const selection = spyOn(kubernetesTarget, "resolveKubernetesCommandConfig").mockResolvedValue({
     profileName: "default",
     kubernetes: { namespace: "customer", namespaceSource: "prompt", kubeconfigSource: "kubectl-default" },
-    namespaceServiceCounts: matched === undefined ? undefined : [{ name: "test", matched, total }],
   });
   const calls: CollectKind[] = [];
   const plugin = { id: "test", version: "1.0.0", services: createServiceCatalog([]) };
@@ -112,15 +106,8 @@ test.each([
     const result = await collect.run(context, { bizIds: [], kinds: ["inspect"] });
     expect(environment).toHaveBeenCalledWith({ kubernetes: true });
     expect(selection).toHaveBeenCalledTimes(1);
-    expect(result.status).toBe(status);
-    expect(calls).toEqual(status === CommandStatus.Failed ? [] : ["inspect"]);
-    if (status === CommandStatus.Failed) {
-      expect(commandExitCode(result)).toBe(1);
-      expect(result.diagnostics).toMatchObject([{
-        phase: "prepare", code: "namespace_no_matching_services",
-        message: expect.stringContaining("customer"),
-      }]);
-    }
+    expect(result.status).toBe(CommandStatus.Ok);
+    expect(calls).toEqual(["inspect"]);
     for (const artifact of result.artifacts) rmSync(dirname(artifact.path), { recursive: true, force: true });
   } finally {
     selection.mockRestore();

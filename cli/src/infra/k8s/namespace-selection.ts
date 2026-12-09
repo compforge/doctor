@@ -1,3 +1,4 @@
+import type { ServiceDefinition } from "@compforge/doctor-plugin";
 import { isInteractive } from "../../terminal/policy";
 
 import { useLogger } from "../../terminal/log";
@@ -29,7 +30,7 @@ export interface NamespaceChoice {
 
 export interface NamespacePluginServices {
   name: string;
-  services: readonly string[];
+  services: readonly Pick<ServiceDefinition, "workloads">[];
 }
 
 export interface NamespacePluginServiceCount {
@@ -74,29 +75,24 @@ export function addNamespacePluginServiceCounts(
 ): NamespaceChoice[] {
   const parsed = JSON.parse(raw) as { items?: ServiceListItem[] };
   if (!Array.isArray(parsed.items)) throw new Error("Service 列表响应缺少 items");
-  const normalizedPlugins = plugins.map((plugin) => ({
-    name: plugin.name,
-    services: new Set(plugin.services),
-  }));
-  const counts = new Map<string, Map<string, number>>();
+  const namesByNamespace = new Map<string, Set<string>>();
   for (const item of parsed.items) {
-    const namespace = item.metadata?.namespace?.trim();
-    const service = item.metadata?.name?.trim();
-    if (!namespace || !service) continue;
-    const namespaceCounts = counts.get(namespace) ?? new Map<string, number>();
-    for (const plugin of normalizedPlugins) {
-      if (plugin.services.has(service)) {
-        namespaceCounts.set(plugin.name, (namespaceCounts.get(plugin.name) ?? 0) + 1);
-      }
-    }
-    counts.set(namespace, namespaceCounts);
+    const namespace = item.metadata?.namespace;
+    const name = item.metadata?.name;
+    if (!namespace || !name) continue;
+    const names = namesByNamespace.get(namespace) ?? new Set<string>();
+    names.add(name);
+    namesByNamespace.set(namespace, names);
   }
   return choices.map((choice) => ({
     ...choice,
-    plugins: normalizedPlugins.map((plugin) => ({
+    plugins: plugins.map((plugin) => ({
       name: plugin.name,
-      matched: counts.get(choice.name)?.get(plugin.name) ?? 0,
-      total: plugin.services.size,
+      matched: plugin.services.filter(service => service.workloads?.some(workload =>
+        workload.location.kind === "service" && (!workload.namespace || workload.namespace === choice.name)
+        && namesByNamespace.get(choice.name)?.has(workload.location.name)
+      )).length,
+      total: plugin.services.length,
     })),
   }));
 }
@@ -169,10 +165,6 @@ export async function promptNamespace(
   });
 }
 
-export type NamespaceSelection = ResolvedNamespace & {
-  serviceCounts?: readonly NamespacePluginServiceCount[];
-};
-
 export interface PodNamespaceSelection {
   resolved: ResolvedNamespace;
   kubeconfig?: string;
@@ -189,7 +181,7 @@ export interface PodNamespaceSelection {
 /** Pod 选择之前确定其 namespace 作用域；显式 flag/profile 不再重复询问。 */
 export async function resolvePodNamespace(
   input: PodNamespaceSelection,
-): Promise<NamespaceSelection | undefined> {
+): Promise<ResolvedNamespace | undefined> {
   const interactive = isInteractive(input.interactive);
   if (input.resolved.source !== "default" || !interactive) return input.resolved;
   const recent = recentSelectionsForInteractive(input.interactive, input.recent);
@@ -271,6 +263,5 @@ export async function resolvePodNamespace(
     selection,
   });
   if (!selected) return undefined;
-  const serviceCounts = choices.find(choice => choice.name === selected)?.plugins;
-  return { namespace: selected, source: "prompt", ...(serviceCounts && { serviceCounts }) };
+  return { namespace: selected, source: "prompt" };
 }
