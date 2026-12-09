@@ -37,11 +37,6 @@ export interface CommandProfile {
   readonly value: Profile;
 }
 
-export interface CommandPluginServices {
-  readonly name: string;
-  readonly services: readonly string[];
-}
-
 export type CommandScope = readonly (string | number | boolean | null)[];
 
 declare const commandDecisionValue: unique symbol;
@@ -103,7 +98,6 @@ export class CommandContext {
   /** One budget for the entire command tree, independent of the number of child collects. */
   readonly limits: { readonly podLogs: ConcurrencyPool; readonly podLogBytes: PodLogByteBudget };
   readonly artifacts = new CommandArtifacts();
-  readonly #pluginServices = new Map<string, readonly string[]>();
   readonly #kubernetes = new WeakMap<Executor, KubernetesCommandContext>();
   readonly #decisions = new Map<object, Map<string, Promise<unknown>>>();
   readonly #runs = new Map<object, Map<string, Promise<unknown>>>();
@@ -162,7 +156,6 @@ export class CommandContext {
       const plugin = this.#plugin ?? await this.options.loadPlugin?.();
       this.#plugin = plugin;
       plugin?.validateConfig?.({});
-      if (plugin) this.registerPluginServices(plugin.id, plugin.services.services.map((service) => service.name));
       return plugin;
     })();
     return this.#pluginPromise;
@@ -192,17 +185,8 @@ export class CommandContext {
     return context;
   }
 
-  registerPluginServices(name: string, services: readonly string[]): void {
-    const existing = this.#pluginServices.get(name);
-    const normalized = [...new Set(services)].sort();
-    if (existing && JSON.stringify(existing) !== JSON.stringify(normalized)) {
-      throw new Error(`Plugin '${name}' 的 Service Catalog 已注册且内容不一致`);
-    }
-    this.#pluginServices.set(name, normalized);
-  }
-
-  pluginServices(): readonly CommandPluginServices[] {
-    return [...this.#pluginServices].map(([name, services]) => ({ name, services }));
+  pluginServices() {
+    return this.#plugin ? [{ name: this.#plugin.id, services: this.#plugin.services.services }] : [];
   }
 
   /** 同一类型、同一作用域只决策一次；取消等正常结果也会被后续步骤复用。 */

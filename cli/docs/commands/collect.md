@@ -35,6 +35,12 @@ Application 数据按查询粒度进入不同数据面：Tenant 承载 tenant-id
 
 ## 关键设计
 
+### Namespace 选择
+
+显式传入的 `--namespace`（`-n`）优先于当前 profile 的 `namespace`。两者均为空时，交互终端提示用户选择。
+候选项按 Plugin 的逻辑 Service 计数。一个 Service 声明的任一 Kubernetes Service workload 在候选 namespace 中匹配，即计一次。
+计数只作选择提示。用户确认后，各 collector 在所选 namespace 执行并报告实际采集结果。
+
 ### 集合层只有编排所有权
 
 Inspect、Tenant、Data、Trace 和 Log 是独立证据面，集合命令不能为了统一入口复制它们的配置、访问或
