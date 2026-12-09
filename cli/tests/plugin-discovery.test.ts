@@ -48,7 +48,7 @@ describe("Plugin discovery", () => {
   test("injected Plugin wins over Host state and only safe declarations are exposed", async () => {
     const root = temporaryRoot();
     writeFileSync(join(root, "active.json"), "invalid host state");
-    const result = await listPlugins(injected, root);
+    const result = await listPlugins({ embedded: [injected] }, root);
     expect(result).toEqual([{
       id: "discovery-test", version: "1.0.0", source: "injected", selectedBy: "distribution",
       services: [{
@@ -105,10 +105,10 @@ describe("Plugin discovery", () => {
     expect(JSON.parse(knowledge.stdout).entries[0].entry.id).toBe("QUEUE_BUSY");
     expect(missing.code).not.toBe(0);
     expect(missing.stderr).toContain("Plugin 'absent' is unavailable");
-    expect((await selectPlugin(undefined, undefined, undefined, installRoot))?.selectedBy).toBe("only");
+    expect((await selectPlugin(undefined, undefined, installRoot))?.selectedBy).toBe("only");
     mkdirSync(join(installRoot, "another", "1.0.0"), { recursive: true });
     writeFileSync(join(installRoot, "another", "1.0.0", "plugin.json"), "{}");
-    await expect(selectPlugin(undefined, undefined, undefined, installRoot)).rejects.toThrow("Set profile.plugin");
+    await expect(selectPlugin(undefined, undefined, installRoot)).rejects.toThrow("Set profile.plugin");
   });
   test("broken active state is an error rather than an empty catalog", async () => {
     const root = temporaryRoot();

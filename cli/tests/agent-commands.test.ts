@@ -22,9 +22,9 @@ test("local Agent command reuses Doctor, preserves arguments, and cleans its ses
     "",
   ].join("\n"));
   const prepared = prepareAgentCommands({ samplectl: {
-    name: "samplectl", version: "4.5.6", plugin: "sample@1.0.0", commands: "plugin",
+    name: "samplectl", version: "4.5.6", plugins: ["sample@1.0.0"], commands: "plugin",
     optionDefaults: { config: "" },
-  } }, plugin, {
+  } }, { ...plugin, id: "alpha", version: "0.0.1" }, {
     profileName: "chosen", configPath: config,
     kubeconfig: "/path with space/config", namespace: "vke-system",
   }, [process.execPath, "run", resolve(import.meta.dir, "fixtures/distribution-cli.ts")]);
@@ -38,7 +38,7 @@ test("local Agent command reuses Doctor, preserves arguments, and cleans its ses
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(result.stdout.toString()).toStartWith("samplectl 4.5.6\n");
-    expect(result.stdout.toString()).toContain("plugin sample@1.0.0\n");
+    expect(result.stdout.toString()).toContain("plugin alpha@0.0.1\n");
     const previous = process.env.DOCTOR_PROFILE;
     process.env.DOCTOR_PROFILE = prepared.shellEnv.DOCTOR_PROFILE;
     try {
@@ -60,7 +60,7 @@ test("Agent command passes shell-sensitive arguments through unchanged", () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-argv-test-"));
   const entry = join(root, "args.mjs");
   writeFileSync(entry, "process.stdout.write(JSON.stringify(process.argv.slice(2)))\n");
-  const prepared = prepareAgentCommands({ samplectl: { name: "samplectl", plugin: "sample@1.0.0" } }, plugin, {
+  const prepared = prepareAgentCommands({ samplectl: { name: "samplectl", plugins: ["sample@1.0.0"] } }, plugin, {
     profileName: "chosen", configPath: "/path with 'quote'/config.yaml",
   }, [process.execPath, entry]);
   try {
@@ -80,10 +80,10 @@ test("Agent command passes shell-sensitive arguments through unchanged", () => {
 });
 
 test("Agent command binds the exact Plugin selected for this session", () => {
-  const prepared = prepareAgentCommands({ samplectl: {name: "samplectl", plugin: "other@1.0.0"} },
+  const prepared = prepareAgentCommands({ samplectl: {name: "samplectl", plugins: ["other@1.0.0"]} },
     plugin, { profileName: "chosen", configPath: "/missing/config" });
   try {
     const bin = prepared.shellEnv.PATH!.split(":")[0]!;
-    expect(JSON.parse(readFileSync(join(dirname(bin), "samplectl.json"), "utf8")).plugin).toBe("sample@1.0.0");
+    expect(JSON.parse(readFileSync(join(dirname(bin), "samplectl.json"), "utf8")).plugins).toEqual(["sample@1.0.0"]);
   } finally { prepared.dispose(); }
 });

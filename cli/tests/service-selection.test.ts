@@ -89,13 +89,14 @@ test("Plugin JSON omits Knowledge at both levels", async () => {
   const writer = spyOn(process.stdout, "write").mockImplementation(chunk => { output += String(chunk); return true; });
   try {
     const plugin = { ...ctx.plugin, knowledge: { markdown() { return knowledgeToMarkdown(this); }, concepts: [{ markdown() { return conceptToMarkdown(this); }, id: "model", name: "Product", description: "Product concept" }] } };
-    await createDoctorProgram({ plugin }).parseAsync(["plugin", "-s", "api", "--service", "worker", "-s", "api-alias", "-f", "json"], { from: "user" });
+    const distribution = { plugins: [plugin], optionDefaults: { config: "" } };
+    await createDoctorProgram(distribution).parseAsync(["plugin", "-s", "api", "--service", "worker", "-s", "api-alias", "-f", "json"], { from: "user" });
     const selected = JSON.parse(output).plugins[0];
     expect(selected.services.map((service: { name: string }) => service.name)).toEqual(["api", "worker"]);
     expect(selected).not.toHaveProperty("knowledge");
     expect(selected.services.every((service: object) => "details" in service)).toBe(true);
     output = "";
-    await createDoctorProgram({ plugin }).parseAsync(["plugin", "-f", "json"], { from: "user" });
+    await createDoctorProgram(distribution).parseAsync(["plugin", "-f", "json"], { from: "user" });
     const product = JSON.parse(output).plugins[0];
     expect(product).not.toHaveProperty("knowledge");
     expect(product.services).toHaveLength(3);

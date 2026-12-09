@@ -69,7 +69,7 @@ test("tenant without types selects only registered tenant-capable types", async 
 });
 
 test("Tenant and Data expose distinct selectors; tenant forwards repeated types and pagination", async () => {
-  const program = createDoctorProgram({ plugin });
+  const program = createDoctorProgram({ plugins: [plugin] });
   const tenant = program.commands.find(command => command.name() === "tenant")!;
   const data = program.commands.find(command => command.name() === "data")!;
   expect(tenant.helpInformation()).toContain("--biz-type");

@@ -45,8 +45,8 @@ profiles:
 ```
 
 1. 显式配置 `profile.plugin` 时，加载这个 ID；找不到就列出候选并结束。
-2. 只有一个可用 ID 时自动选用它。
-3. 多个 ID 共存时，使用发行版指定的默认插件（通常是内嵌插件）。无默认时提示设置 profile。
+2. profile 未指定时，选用发行版 `plugins` 列表的第一项。
+3. 没有发行默认值时，只有一个已安装的产品就使用它；多个产品共存时提示设置 `profile.plugin`。
 
 内嵌版本优先，同一 ID 的安装版本由 Host 管理。`--distribution` 可指定精确的默认版本。
 切换 profile 只改变本次命令的选择。`doctor plugin` 离线展示选中的 ID、版本和来源。

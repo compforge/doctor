@@ -6,7 +6,7 @@ if (process.argv.includes("--distribution")) {
   process.stdout.write(JSON.stringify(process.argv.slice(2)));
 } else {
   const prepared = prepareAgentCommands({
-    samplectl: { name: "samplectl", plugin: "sample@1.0.0" },
+    samplectl: { name: "samplectl", plugins: ["sample@1.0.0"] },
   }, { id: "sample", version: "1.0.0", services: createServiceCatalog([]) } satisfies PluginDefinition, {
     profileName: "chosen", configPath: "/tmp/doctor-config.yaml",
   });

@@ -32,7 +32,7 @@ import { writeOutput } from "../terminal/output";
 // CLI 是多能力入口，bare `doctor` 显示本次构建选中的子命令帮助。
 import { Command, CommanderError, Option, type Command as CommandT } from "commander";
 import { CliCommand } from "./cli-command";
-import { extractDistributionArgument, loadDistributionManifest, type Distribution, type DoctorHostOptions } from "./distribution";
+import { embeddedPlugins, extractDistributionArgument, loadDistributionManifest, type Distribution, type DoctorHostOptions } from "./distribution";
 import { applyCommandDefaults, configureDeliveryHelp, deliveryFormatOption } from "./command-defaults";
 import { DOCTOR_COMMANDS, selectVisibleCommands } from "./command-selection";
 import { formatDistributionVersion, formatDoctorVersion } from "./version";
@@ -59,7 +59,7 @@ import { runInit } from "./init";
 import { resolveWorkingProfile, runProfile } from "./profile";
 import { configureProfileHelp } from "./profile-help";
 import { applyOptionDefaults } from "./command-defaults";
-import { selectPlugin, installedPluginPath } from "../plugin";
+import { selectPlugin, installedPluginPath, type PluginSources } from "../plugin";
 import { registerPluginInfo, runPluginInstall, runPluginUninstall } from "./plugin";
 import { registerKnowledgeCommand } from "../knowledge/command";
 import { runCommand, runStandaloneCommand } from "./command";
@@ -390,9 +390,9 @@ function withEvalOptions(cmd: CommandT): CommandT {
 }
 
 /** @spec Release inspection reads local composition only, never a diagnostic target. */
-async function showVersion(distribution: Distribution, command: Command, defaultRef?: string): Promise<void> {
+async function showVersion(distribution: Distribution, command: Command, sources: PluginSources): Promise<void> {
   const profile = resolveWorkingProfile(commandOptionsWithSources(command));
-  const activePlugin = (await selectPlugin(distribution.plugin, profile.profile.plugin, defaultRef))?.plugin;
+  const activePlugin = (await selectPlugin(sources, profile.profile.plugin))?.plugin;
   writeOutput(`${formatDoctorVersion(activePlugin, getDoctorHostInfo(), distribution)}\n`);
 }
 
@@ -404,10 +404,10 @@ async function showVersion(distribution: Distribution, command: Command, default
 export function createDoctorProgram(
   distribution: Distribution = {},
   host: DoctorHostOptions = {},
-  defaultRef?: string,
+  refs?: readonly string[],
 ): Command {
-  const { plugin } = distribution;
-  const commandRuntime = { plugin, defaultRef, logLevel: distribution.logLevel };
+  const pluginSources = { embedded: embeddedPlugins(distribution), refs };
+  const commandRuntime = { plugins: pluginSources, logLevel: distribution.logLevel };
   const program = new CliCommand();
   program
     .name(distribution.name ?? "doctor")
@@ -491,12 +491,12 @@ export function createDoctorProgram(
   catalog
     .command("version")
     .description("显示发行版、Doctor Core、Plugin 与本机信息（离线）")
-    .action((_opts, command) => showVersion(distribution, command, defaultRef));
+    .action((_opts, command) => showVersion(distribution, command, pluginSources));
 
-  registerKnowledgeCommand(catalog, plugin, defaultRef);
+  registerKnowledgeCommand(catalog, pluginSources);
 
   const pluginCommand = catalog.command("plugin");
-  registerPluginInfo(pluginCommand, plugin, defaultRef);
+  registerPluginInfo(pluginCommand, pluginSources);
   pluginCommand
     .command("install <archive>")
     .description("安装 Plugin 归档")
@@ -791,7 +791,7 @@ export function createDoctorProgram(
 结果解读：
   租户可见的配置或模型目录不证明实际调用成功；单请求记录用 data / trace。
 `)
-      .addHelpText("after", ({ command }) => plugin ? dataTypesHelp(plugin.services, command.opts().services, true) : ""),
+      .addHelpText("after", ({ command }) => pluginSources.embedded[0] ? dataTypesHelp(pluginSources.embedded[0].services, command.opts().services, true) : ""),
   ).action(async (opts: CollectTenantCliOptions & { bizType?: string[] }, command: CommandT) => {
     opts = commandOptionsWithSources(command);
     const tenantOpts = { ...opts, bizTypes: opts.bizType };
@@ -837,7 +837,7 @@ export function createDoctorProgram(
       return;
     }
     await withInteractionOptions(opts, () => runStandaloneCommand("doctor case", async () => {
-      const active = (await selectPlugin(plugin, resolveWorkingProfile(opts).profile.plugin, defaultRef))?.plugin;
+      const active = (await selectPlugin(pluginSources, resolveWorkingProfile(opts).profile.plugin))?.plugin;
       const owners = opts.services?.map(name => {
         const service = active?.services.find(name);
         if (!service) throw new Error(`Unknown Service: ${name}`);
@@ -1004,11 +1004,11 @@ export function createDoctorProgram(
 export async function main(embedded: Distribution = {}, host: DoctorHostOptions = {}) {
   const { path, argv } = extractDistributionArgument(process.argv);
   let distribution = embedded;
-  let defaultRef: string | undefined;
+  let refs: readonly string[] | undefined;
   if (path) {
-    const { plugin: ref, ...manifest } = loadDistributionManifest(path);
-    defaultRef = ref;
-    distribution = { ...manifest, plugin: embedded.plugin };
+    const { plugins, ...manifest } = loadDistributionManifest(path);
+    refs = plugins;
+    distribution = { ...manifest, plugins: embeddedPlugins(embedded) };
   }
   // Commander renders Help synchronously. Resolve only the dynamic tenant catalog ahead of parsing.
   if (argv.includes("tenant") && (argv.includes("--help") || argv.includes("-h") || argv.includes("help"))) {
@@ -1017,13 +1017,16 @@ export async function main(embedded: Distribution = {}, host: DoctorHostOptions 
     const opts = flags.opts();
     const config = opts.config ?? distribution.optionDefaults?.config;
     const requested = resolveWorkingProfile({ config, profile: opts.profile }).profile.plugin;
-    if (requested || !defaultRef || existsSync(installedPluginPath(defaultRef)) || defaultRef === `${embedded.plugin?.id}@${embedded.plugin?.version}`) {
-      distribution = { ...distribution, plugin: (await selectPlugin(embedded.plugin, requested, defaultRef))?.plugin };
+    const plugins = embeddedPlugins(embedded);
+    const defaultRef = refs?.[0];
+    if (requested || !defaultRef || existsSync(installedPluginPath(defaultRef)) || plugins.some(p => defaultRef === `${p.id}@${p.version}`)) {
+      const selected = await selectPlugin({ embedded: plugins, refs }, requested);
+      distribution = { ...distribution, plugins: selected ? [selected.plugin] : [] };
     } else {
-      distribution = { ...distribution, plugin: undefined };
+      distribution = { ...distribution, plugins: [] };
     }
   }
-  const program = createDoctorProgram(distribution, host, defaultRef);
+  const program = createDoctorProgram(distribution, host, refs);
 
   if (argv.length === 2) {
     program.outputHelp();
@@ -1038,7 +1041,7 @@ export async function main(embedded: Distribution = {}, host: DoctorHostOptions 
 }
 
 export function startDoctor(distribution: Distribution = {}, host: DoctorHostOptions = {}): void {
-  const { plugin } = distribution;
+  const plugin = distribution.plugins?.length === 1 ? distribution.plugins[0] : undefined;
   const pluginIdentity = plugin ? `${plugin.id}@${plugin.version}` : undefined;
   process.once("uncaughtException", (error) => {
     reportError(error, {

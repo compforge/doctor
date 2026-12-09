@@ -36,7 +36,7 @@ async function run(args: string[], injected = plugin()): Promise<string> {
   const previous = process.exitCode;
   process.exitCode = 0;
   try {
-    const program = createDoctorProgram({ plugin: injected });
+    const program = createDoctorProgram({ plugins: [injected], optionDefaults: { config: "" } });
     const capture = (command: Command): void => {
       command.exitOverride().configureOutput({ writeOut: value => { output += value; } });
       for (const child of command.commands) capture(child);
@@ -233,7 +233,7 @@ describe("knowledge search", () => {
   });
 
   test("distribution help points AI from search to knowledge and runtime evidence", () => {
-    const program = createDoctorProgram({ name: "ascli", plugin: plugin() });
+    const program = createDoctorProgram({ name: "ascli", plugins: [plugin()] });
     const command = program.commands.find(command => command.name() === "knowledge")!;
     const helpFor = (command: Command): string => {
       let output = "";

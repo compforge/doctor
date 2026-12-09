@@ -149,22 +149,27 @@ function installedRefs(root: string): Map<string, string> {
   return refs;
 }
 
-/** @spec An explicit profile selects a product for this invocation; selection never writes Host state. */
-export async function selectPlugin(embedded?: PluginDefinition, requested?: string, defaultRef?: string,
+export interface PluginSources {
+  embedded?: readonly PluginDefinition[];
+  /** Ordered exact version references from a runtime distribution manifest. */
+  refs?: readonly string[];
+}
+
+/** @spec A profile selects one product; otherwise the first distribution entry is the default. */
+export async function selectPlugin({ embedded = [], refs = [] }: PluginSources = {}, requested?: string,
   root = pluginInstallRoot()): Promise<PluginSelection | undefined> {
-  const defaultId = defaultRef ? parsePluginRef(defaultRef).id : embedded?.id;
-  const id = requested ?? defaultId;
+  const id = requested ?? (refs[0] ? parsePluginRef(refs[0]).id : embedded[0]?.id);
   const selectedBy = requested ? "profile" : "distribution";
-  if (embedded && id === embedded.id && (!defaultRef || defaultId !== id || defaultRef === `${id}@${embedded.version}`)) {
-    return { plugin: embedded, source: "injected", selectedBy };
-  }
-  if (defaultRef && id === defaultId) return { plugin: await loadInstalledPlugin(defaultRef, root), source: "installed", selectedBy };
-  const refs = installedRefs(root);
-  const available = [...new Set([...refs.keys(), ...(embedded ? [embedded.id] : [])])].sort();
+  const pinned = refs.find(ref => parsePluginRef(ref).id === id);
+  const plugin = embedded.find(item => item.id === id && (!pinned || pinned === `${item.id}@${item.version}`));
+  if (plugin) return { plugin, source: "injected", selectedBy };
+  if (pinned) return { plugin: await loadInstalledPlugin(pinned, root), source: "installed", selectedBy };
+  const installed = installedRefs(root);
+  const available = [...new Set([...installed.keys(), ...embedded.map(item => item.id)])].sort();
   if (!id && !available.length) return undefined;
   if (!id && available.length > 1) throw new Error(`Set profile.plugin to one of: ${available.join(", ")}`);
   const chosen = id ?? available[0]!;
-  const ref = refs.get(chosen);
+  const ref = installed.get(chosen);
   if (!ref) throw new Error(`Plugin '${chosen}' is unavailable. Available plugins: ${available.join(", ") || "(none)"}`);
   return { plugin: await loadInstalledPlugin(ref, root), source: "installed", selectedBy: requested ? "profile" : "only" };
 }
