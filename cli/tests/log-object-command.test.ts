@@ -60,7 +60,7 @@ for (const variant of ["collected", "partial", "failed", "raw", "reuse", "collec
       if (variant === "reuse") await dataCommand.run(context, input);
       const composite = variant === "collect-log" || variant === "collect-data-log"
         ? await collectCommand.run(context, { ...input, kinds: variant === "collect-log" ? ["log"] : ["data", "log"] }) : undefined;
-      const result = composite ? composite.output!.steps.find(step => step.kind === "log")!.result as CommandResult<LogOutput>
+      const result = composite ? composite.output!.steps.filter(step => "result" in step).find(step => step.kind === "log")!.result as CommandResult<LogOutput>
         : await logCommand.run(context, input);
       expect(result.status).toBe(variant === "failed" ? CommandStatus.Partial : variant === "partial" ? CommandStatus.Partial : CommandStatus.Ok);
       expect(result.output?.items.map(item => item.status)).toEqual(variant === "failed" ? [CommandStatus.Partial, CommandStatus.Partial] : variant === "partial" ? [CommandStatus.Partial, CommandStatus.Ok] : [CommandStatus.Ok, CommandStatus.Ok]);

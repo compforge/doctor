@@ -1,3 +1,5 @@
+import { SerializeContext } from "../src/command/serialization/context";
+import { inspectExtension } from "../../packages/plugin/tests/extension-fixture";
 import { dataCommand } from "../src/collect/data/command";
 import { inspectCommand } from "../src/collect/inspect/command";
 import { logCommand } from "../src/collect/log/command";
@@ -25,6 +27,15 @@ import { CommandContext, CommandStatus, commandOutcome } from "../src/command";
 import { domainInput } from "../src/command/options";
 import { readBundleIndex, readBundleText } from "./bundle-fixture";
 import { readReport } from "./report-fixture";
+
+const dataLogPlugin = {
+  id: "test", version: "0.0.1", services: createServiceCatalog([{
+    name: "api", component: { name: "api", repository: { forge: { name: "test" }, path: "fixtures/api" } },
+    workloads: [], logs: {}, extensions: [inspectExtension({
+      access: {}, accepts: ["biz_id"], provides: ["reference"], expands: [], inspect: async () => [],
+    })],
+  }]),
+} satisfies PluginDefinition;
 
 async function runCollectCommand(
   opts: CollectCliOpts, plugin: PluginDefinition, context: CommandContext,
@@ -79,13 +90,14 @@ test("collect delegates concrete work and continues after one command fails", as
   });
 
   expect(calls).toEqual(["inspect", "data", "trace", "log"]);
-  expect(results.map((result) => [result.kind, commandExitCode(result.result)])).toEqual([
+  const executed = results.filter(step => "result" in step);
+  expect(executed.map((result) => [result.kind, commandExitCode(result.result)])).toEqual([
     ["inspect", 0],
     ["data", 0],
     ["trace", 1],
     ["log", 0],
   ]);
-  expect((results[2]?.result as { reason?: string }).reason).toBe("trace unavailable");
+  expect((executed[2]?.result as { reason?: string }).reason).toBe("trace unavailable");
 });
 
 test("collect runs the selected collectors in the namespace confirmed by the user", async () => {
@@ -144,39 +156,46 @@ test("collect manifest records partial coverage and failure reasons", () => {
   });
 });
 
-test("collect can run a tenant-scoped command without biz-id", async () => {
-  const root = mkdtempSync(join(tmpdir(), "doctor-collect-tenant-only-test-"));
-  const plugin = {
-    id: "test",
-    version: "0.0.1",
-    services: createServiceCatalog([]),
-  } satisfies PluginDefinition;
+test.each([
+  [{}, "tenant.list"], [{ tenantName: "demo" }, "tenant.resolve"], [{ tenantId: "tenant-1" }, undefined],
+] as const)("unsupported tenant and trace are skipped before environment access", async (tenant, directory) => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-collect-skipped-"));
+  const context = new CommandContext({}, undefined, { plugin: dataLogPlugin });
+  const environment = spyOn(context, "ensureEnvironment");
+  const interactive = spyOn(terminalPolicy, "isInteractive").mockReturnValue(true);
+  const command = createCollectCommand(async () => { throw new Error("unexpected delegate"); });
   try {
-    expect(await runCollectCommand({
-      bizIds: [],
-      kinds: ["tenant"],
-      tenantId: "tenant-1",
-      format: "html",
-      output: join(root, "tenant.html"),
-    }, plugin, new CommandContext({}), async () => 0)).toBe(0);
+    const result = await command.run(context, { kinds: ["tenant", "trace"], bizIds: [], ...tenant });
+    expect(result.status).toBe(CommandStatus.Ok);
+    expect(environment.mock.calls.some(([req]) => req.kubernetes)).toBe(false);
+    expect(result.output?.steps).toEqual([
+      { kind: "tenant", skipped: "Plugin 'test' 未提供 extension.data.page" + (directory ? "、extension." + directory : "") },
+      { kind: "trace", skipped: "Plugin 'test' 未提供 extension.trace.resolve" },
+    ]);
+    await SerializeContext.create(root, command, result);
+    const collection = JSON.parse(readFileSync(join(root, "collection.json"), "utf8"));
+    expect(collection.steps).toMatchObject([
+      { id: "tenant", status: "skipped", artifact_ids: [] }, { id: "trace", status: "skipped", artifact_ids: [] },
+    ]);
+    expect(JSON.parse(readFileSync(join(root, "manifest.json"), "utf8")).children).toEqual([]);
+    expect(readFileSync(join(root, "summary.md"), "utf8")).toContain("extension.trace.resolve");
+    for (const artifact of result.artifacts) rmSync(dirname(artifact.path), { recursive: true, force: true });
   } finally {
+    interactive.mockRestore(); environment.mockRestore();
     rmSync(root, { recursive: true, force: true });
+    await context.disposeClients();
   }
 });
 
 test("collect default delivery contains combined HTML and child full bundles", async () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-collect-delivery-test-"));
   const output = join(root, "case");
-  const plugin = {
-    id: "test",
-    version: "0.0.1",
-    services: createServiceCatalog([]),
-  } satisfies PluginDefinition;
+  const plugin = dataLogPlugin;
   const context = new CommandContext({});
   try {
     const code = await runCollectCommand({
       bizIds: ["biz-1"],
-      kinds: ["inspect", "data"],
+      kinds: ["inspect", "trace", "data"],
       namespace: "doctor-system",
       kubeconfig: "/private/kubeconfig",
       config: "/private/doctor.yaml",
@@ -215,7 +234,7 @@ test("collect default delivery contains combined HTML and child full bundles", a
     expect(manifest).toMatchObject({
       command: "doctor collect", status: "ok", doctor_version: expect.any(String),
       plugin: { id: "test", version: "0.0.1" }, target: { biz_ids: ["biz-1"], namespace: "doctor-system" },
-      params: { include: ["inspect", "data"] }, steps: [{ id: "inspect", status: "ok" }, { id: "data", status: "ok" }],
+      params: { include: ["inspect", "trace", "data"] }, steps: [{ id: "inspect", status: "ok" }, { id: "trace", status: "skipped" }, { id: "data", status: "ok" }],
     });
     expect(JSON.stringify(manifest)).not.toContain("prometheus.example.internal");
     expect(JSON.stringify(manifest)).not.toContain("/private/");
@@ -325,7 +344,7 @@ test("collect freezes one explicit interval for Inspect, Data and Log", async ()
   const mocks = [spyOn(inspectCommand, "run").mockImplementation(async (_ctx, input) => { calls.push(input); return { status: CommandStatus.Ok, output: undefined, artifacts: [] }; }),
     spyOn(dataCommand, "run").mockImplementation(async (_ctx, input) => { calls.push(input); return { status: CommandStatus.Ok, output: { items: [] }, artifacts: [] }; }),
     spyOn(logCommand, "run").mockImplementation(async (_ctx, input) => { calls.push(input); return { status: CommandStatus.Ok, output: { items: [] }, artifacts: [] }; })];
-  const context = new CommandContext({}, undefined, { plugin: { id: "fixture", version: "1", services: createServiceCatalog([]) } });
+  const context = new CommandContext({}, undefined, { plugin: dataLogPlugin });
   try {
     const result = await createCollectCommand().run(context, { bizIds: ["test"], kinds: ["inspect", "data", "log"], since: "2h", untilTime: "2026-10-10T10:00:00Z" });
     expect(result.status).toBe(CommandStatus.Ok);

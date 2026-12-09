@@ -27,7 +27,12 @@ test.each([1, 2])("overview with collect concurrency %i delivers same-named arti
       component: { name: "fixture", repository: { forge: { name: "test" }, path: "fixtures/app" } },
       name,
       workloads: [],
-      extensions: [...(name === "chat-server" ? [allRequestWorkloads()] : [])],
+      extensions: name === "chat-server" ? [
+        allRequestWorkloads(),
+        ...["data.id", "data.page", "trace.resolve"].map(kind => ({
+          id: kind, kind, access: {}, run: async () => { throw new Error("Unexpected external work in fixture"); },
+        })),
+      ] : [],
       logs: {}
     }))),
   };
