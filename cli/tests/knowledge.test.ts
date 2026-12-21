@@ -1,6 +1,6 @@
 import { articleToMarkdown, conceptToMarkdown, dictionaryToMarkdown, entryToMarkdown, knowledgeToMarkdown, sectionToMarkdown, stepToMarkdown, workflowToMarkdown } from "@compforge/doctor-plugin";
 import { describe, expect, spyOn, test } from "bun:test";
-import { createServiceCatalog, type Knowledge, type PluginDefinition } from "@compforge/doctor-plugin";
+import { createServiceCatalog, knowledgeDocument, validateKnowledgeDeclaration, type Knowledge, type PluginDefinition } from "@compforge/doctor-plugin";
 import type { Command } from "commander";
 import { createDoctorProgram } from "../src/app/main";
 import { knowledgeIndex, selectKnowledgeOwners } from "../src/knowledge/catalog";
@@ -163,6 +163,27 @@ test("overview, JSON, index and search commands do not invoke Markdown methods",
 
 
 describe("knowledge search", () => {
+  test("offline document refs retain source, path, table heading and original Markdown", async () => {
+    const source = { name: "manual", version: "rev7" };
+    const body = "# Jobs\n\n## Candidates\n| J1 | input |\n| J2 | timeout |\n";
+    const doc = knowledgeDocument(source, "guide/queue #1.md", body);
+    const injected = { ...plugin(), knowledge: { ...knowledge, documents: [doc] } };
+    const ref = "plugin/example/document/manual/guide/queue%20%231.md";
+    expect(await run(["knowledge", "list", "--kind", "document"], injected)).toContain(ref);
+    expect(await run(["knowledge", "show", ref], injected)).toContain(body.trim());
+    const json = JSON.parse(await run(["knowledge", "show", ref, "-f", "json"], injected));
+    expect(json).toMatchObject({ source, item: { body } });
+    expect(searchKnowledge(injected, "candidates J2").matches).toMatchObject([{ ref, line: 5, source }]);
+    expect(searchKnowledge(injected, "J1 timeout").matches).toEqual([]);
+    expect(searchKnowledge(injected, "candidates").matches).toMatchObject([{ ref, line: 3 }]);
+    expect(searchKnowledge(injected, "Jobs").matches.filter(hit => hit.ref === ref)).toHaveLength(1);
+    expect(searchKnowledge(injected, "J2", { services: ["worker"] }).matches).toEqual([]);
+    expect(() => readKnowledge(injected, ref + "#part")).toThrow("no child");
+    for (const path of ["../a.md", "/a.md", "a\\b.md", "AGENTS.md", "x.sh", "guide/QUEUE #1.md"]) {
+      expect(() => validateKnowledgeDeclaration({ ...knowledge, documents: [doc, knowledgeDocument(source, path, body)] })).toThrow();
+    }
+  });
+
   test("searches Product and all Services by default; explicit Service aliases exclude Product", () => {
     expect(searchKnowledge(plugin(), "attempts").matches.map(match => match.namespace)).toEqual([
       "plugin/example", "plugin/example/service/worker", "plugin/example/service/api",

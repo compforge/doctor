@@ -37,6 +37,7 @@ test("Knowledge loading requires Markdown methods on every content object withou
   const markdown = () => { calls++; return "custom"; };
   const knowledge = {
     markdown,
+    documents: [{ id: "manual/jobs.md", title: "Jobs", body: "Jobs", source: { name: "manual", version: "1" }, markdown }],
     concepts: [{ id: "concept", name: "Concept", description: "", markdown }],
     workflows: [{ id: "flow", title: "Flow", summary: "", markdown,
       steps: [{ id: "step", title: "Step", description: "", markdown }] }],
@@ -47,7 +48,7 @@ test("Knowledge loading requires Markdown methods on every content object withou
   };
   validateKnowledgeDeclaration(knowledge);
   expect(calls).toBe(0);
-  const objects = [knowledge, knowledge.concepts[0]!, knowledge.workflows[0]!, knowledge.workflows[0]!.steps[0]!,
+  const objects = [knowledge, knowledge.documents[0]!, knowledge.concepts[0]!, knowledge.workflows[0]!, knowledge.workflows[0]!.steps[0]!,
     knowledge.articles[0]!, knowledge.articles[0]!.sections[0]!, knowledge.dictionaries[0]!, knowledge.dictionaries[0]!.entries[0]!];
   for (const object of objects) {
     Object.assign(object, { markdown: undefined });

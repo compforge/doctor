@@ -1,4 +1,5 @@
 import type { Product } from "@compforge/harness-common";
+import type { Knowledge } from "./knowledge";
 import type { TraceContributions } from "@compforge/trace-harness";
 import type { Identity, Query } from "./capability";
 import type {
@@ -113,6 +114,7 @@ export interface PluginIdentity {
  * @rule Product name and Plugin id/version retain their own identity conventions.
  */
 export interface PluginDefinition extends PluginIdentity, Pick<Product, "description" | "knowledge"> {
+  readonly knowledge?: Knowledge;
   /** Services composing the product represented by this Plugin. */
   services: ServiceCatalog;
   /** Offline resources registered by the Plugin, independent of Service runtime access. */

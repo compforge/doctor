@@ -140,7 +140,7 @@ doctor plugin uninstall sample@1.2.0
 
 Plugin 通常对应一个 Product，以 `ServiceCatalog` 表达组成，并作为 `id@version` 标识的装配和
 分发形式交付 Service、Knowledge 与 Skill。Plugin 与 Service 均通过 Common 的可选 `knowledge`
-声明概念、流程、文章与词典；知识阅读统一使用 [doctor knowledge](commands/knowledge.md)。
+声明概念、流程、文章与词典。SDK 还支持随版本离线交付的 Markdown 文档，详见 [doctor knowledge](commands/knowledge.md)。
 
 Knowledge 只记录业务知识，包括业务概念、规则、服务机制与领域约束。CLI 的命令语法、参数、
 默认值和输出格式统一通过对应命令的 `--help` 获取，不写入 Knowledge，避免重复维护命令帮助。
