@@ -8,13 +8,60 @@ interface SearchDocument {
   id: string;
   title: string;
   fields: readonly string[];
+  line?: number;
+  context?: string;
   childKind?: "step" | "section" | "entry";
+}
+
+/** @rule Keep a table row with its headings so that candidate and retired cases retain their status. */
+function markdownBlocks(id: string, title: string, body: string): SearchDocument[] {
+  const blocks: SearchDocument[] = [];
+  const headings: string[] = [];
+  let fence: string | undefined;
+  let paragraph: string[] = [];
+  let line = 0;
+  function block(content: string, start: number) {
+    const context = headings.filter(Boolean).join(" › ");
+    blocks.push({ id, title: context || title, line: start, context, fields: [content] });
+  }
+  function flush() {
+    if (!paragraph.length) return;
+    block(paragraph.join(" "), line);
+    paragraph = [];
+  }
+  for (const [i, raw] of body.split(/\r?\n/).entries()) {
+    const text = raw.trim();
+    const marker = /^(`{3,}|~{3,})/.exec(text)?.[1];
+    if (marker) {
+      if (!fence) fence = marker;
+      else if (text.startsWith(fence) && text === marker) fence = undefined;
+    }
+    const heading = !fence && /^(#{1,6})\s+(.+)/.exec(text);
+    const row = !fence && text.startsWith("|");
+    if (heading || !text || row) flush();
+    if (heading) {
+      headings.length = heading[1]!.length - 1;
+      headings.push(heading[2]!);
+      if (headings.length > 1 || heading[2] !== title) block(heading[2]!, i + 1);
+    } else if (text) {
+      if (!paragraph.length) line = i + 1;
+      paragraph.push(text);
+      if (row) flush();
+    }
+  }
+  flush();
+  return blocks;
 }
 
 function documents(item: KnowledgeItem): SearchDocument[] {
   if (item.kind === "concept") {
     const { id, name, description } = item.value;
     return [{ id, title: name, fields: [id, name, description] }];
+  }
+  if (item.kind === "document") {
+    const { id, title, source, body } = item.value;
+    return [{ id, title, fields: [id, title, source.name, source.version, source.reference ?? ""] },
+      ...markdownBlocks(id, title, body)];
   }
   const { id, title, summary } = item.value;
   const root: SearchDocument = { id, title, fields: [id, title, summary] };
@@ -45,10 +92,13 @@ function searchOwner(owner: KnowledgeOwner, terms: readonly string[]) {
   return knowledgeItems(owner.knowledge).flatMap(item => documents(item).flatMap(document => {
     const text = document.fields.join("\n").replace(/\s+/gu, " ").trim();
     const folded = text.toLowerCase();
-    if (!terms.every(term => folded.includes(term))) return [];
+    // Ancestor headings qualify a match, but must not produce one result per descendant.
+    const matched = terms.filter(term => folded.includes(term));
+    if (!matched.length || !terms.every(term => matched.includes(term) || document.context?.toLowerCase().includes(term))) return [];
     return [{ ...ownerIdentity(owner), ref: knowledgeReference(owner, item, document.childKind ? document.id : undefined),
+      line: document.line, ...(item.kind === "document" ? { source: item.value.source } : {}),
       kind: item.kind, id: item.value.id, childKind: document.childKind,
-      childId: document.childKind ? document.id : undefined, title: document.title, snippet: snippet(text, terms) }];
+      childId: document.childKind ? document.id : undefined, title: document.title, snippet: snippet(text, matched) }];
   }));
 }
 

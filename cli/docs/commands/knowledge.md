@@ -8,6 +8,8 @@
 
 ```sh
 doctor knowledge                               # 产品概念、流程，文章/词典索引与服务目录
+doctor knowledge list --kind document           # 产品文档索引和来源版本
+doctor knowledge show document/manual/queue.md  # 阅读原文
 doctor knowledge -s api                        # 单个 Service 的知识
 doctor knowledge search "runtime error"        # 产品和全部服务知识
 doctor knowledge search "runtime" -s api       # 仅指定 Service
@@ -35,6 +37,8 @@ JSON 保留结构，不重复附带生成的正文文本。
 时只搜索所选服务，不包含产品级知识。Service aliases、重复选择去重和父/子命令选项合并规则一致。
 
 搜索对象 ID、标题/名称、说明/摘要、Section 正文、Entry 别名以及 Dictionary 来源字段。
+Document 按来源、相对路径和原文检索。段落和表格行带上各级标题，命中正文时给出起始行号。
+复制结果中的引用给 `show` 可读完整文档。核对来源版本和现场构建后再采用历史案例。
 按空白拆分查询词，不区分大小写，所有词必须出现在同一对象或子项的结构化字段中。
 父对象的摘要与子项正文分别匹配，避免仅因子项命中而重复返回容器。结果按知识声明顺序返回，
 包含归属、完整引用、标题和最多 200 字符的命中附近片段；完整正文通过 `show` 读取。
@@ -63,6 +67,11 @@ Plugin 与 Service 都声明 `knowledge?: Knowledge`。基础结构和 Markdown 
 - `Concept`：`id`、`name`、`description`。
 - `Workflow`：`id`、`title`、`summary`、`steps`；Step 有 `id`、可选 `parentId`、`title`、`description`。
 - `Article`：`id`、`title`、`summary`、`sections`；Section 有 `id`、`title`、`body`。
+- `KnowledgeDocument` 由 Doctor SDK 扩展，`documents` 可属于产品或服务。用
+  `knowledgeDocument({ name: "manual", version: "v2" }, "guide/queue.md", body)`
+  从静态 Markdown 创建，引用为 `document/manual/guide/queue.md`。来源名占一个路径段，
+  其余路径逐段 URI 编码。版本可使用固定 Git revision，`reference` 可标注来源位置。
+  构建方应只选择允许随 Plugin 和采集包分发的文档。路径区分目录，禁止大小写重名、路径穿越和 Agent 指令文件。
 - `Dictionary`：`id`、`title`、`summary`、可选 `source`、`entries`；Entry 有 `id`、`name`、`description`、可选 `aliases`。
 
 同一所有者、同一种类的对象 ID 唯一；同一容器内子项 ID 唯一。Step 父引用允许前向声明，

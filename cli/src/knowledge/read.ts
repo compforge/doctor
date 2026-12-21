@@ -8,9 +8,10 @@ import type { PluginDefinition } from "@compforge/doctor-plugin";
 export function readKnowledge(plugin: PluginDefinition | undefined, ref: string, selection: KnowledgeSelection = {}, renderMarkdown = true) {
   const { owner, item, reference } = resolveKnowledgeItem(plugin, ref, selection);
   const identity = { ...ownerIdentity(owner), ref: knowledgeReference(owner, item, reference.childId), kind: item.kind,
-    source: item.kind === "dictionary" ? item.value.source : undefined };
+    source: item.kind === "dictionary" || item.kind === "document" ? item.value.source : undefined };
   if (reference.childId === undefined) return { ...identity, item: item.value, text: renderMarkdown ? item.value.markdown() : "" };
   if (item.kind === "concept") throw new Error("Concept references have no child ID");
+  if (item.kind === "document") throw new Error("Document references have no child ID");
   if (item.kind === "workflow") {
     const step = item.value.steps.find(step => step.id === reference.childId);
     if (!step) throw new Error(`Unknown Step '${reference.childId}'`);
@@ -57,7 +58,8 @@ function lookupToMarkdown(result: {
 export function overviewKnowledge(owner: KnowledgeOwner) {
   const index = knowledgeIndex(owner);
   return { ...ownerIdentity(owner), concepts: owner.knowledge.concepts ?? [], workflows: owner.knowledge.workflows ?? [],
-    articles: index.items.filter(item => item.kind === "article"), dictionaries: index.items.filter(item => item.kind === "dictionary") };
+    articles: index.items.filter(item => item.kind === "article"), dictionaries: index.items.filter(item => item.kind === "dictionary"),
+    documents: index.items.filter(item => item.kind === "document") };
 }
 
 /**
@@ -75,10 +77,10 @@ export function overviewToText(owner: KnowledgeOwner): string {
     ...concepts.map(concept => `• ${concept.name}：${concept.description.replace(/\n/g, "\n  ")}`),
   ].join("\n"));
   if (workflows.length) sections.push(`Workflow\n${workflows.map(workflowOverview).join("\n\n")}`);
-  for (const [kind, title] of [["article", "Article"], ["dictionary", "Dictionary"]] as const) {
+  for (const [kind, title] of [["article", "Article"], ["dictionary", "Dictionary"], ["document", "Document"]] as const) {
     const items = index.items.filter(item => item.kind === kind);
     if (items.length) sections.push([title,
-      ...items.map(item => `• ${kind}/${encodeURIComponent(item.id)} — ${item.title}`),
+      ...items.map(item => `• ${item.ref.slice(owner.namespace.length + 1)} — ${item.title}`),
     ].join("\n"));
   }
   return [header, ...(sections.length ? sections : ["No knowledge declared."])].join("\n\n");

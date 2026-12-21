@@ -1,4 +1,5 @@
 import { repositoryId, Service, type Component, type Repository } from "@compforge/harness-common";
+import type { Knowledge } from "./knowledge";
 import type { Case } from "@compforge/spec-case/model";
 import type { CommandInvocation, PluginContext } from "./context";
 import type { RegisteredExtension } from "./extension";
@@ -338,6 +339,7 @@ export interface ServiceRelationship {
  * @rule Knowledge is Plugin-authored structured offline content; it must not contain credentials or runtime configuration.
  */
 export interface ServiceDefinition extends Omit<Service, "environment" | "component" | "id"> {
+  readonly knowledge?: Knowledge;
   /** Offline repository identity fields; binding supplies the Common runtime identity method. */
   component: Omit<Component, "repository"> & { repository: Omit<Repository, "id"> };
   /** Exact input synonyms for this whole Service, not Workload or telemetry selectors. */

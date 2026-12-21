@@ -34,7 +34,7 @@ export function registerKnowledgeCommand(program: Command, sources?: PluginSourc
   const plugin = async (command: Command) => (await selectPlugin(sources,
     resolveWorkingProfile(commandOptionsWithSources(command)).profile.plugin))?.plugin;
   const knowledge = addOptions(program.command("knowledge")
-    .description("查询产品或 Service 的静态知识：概念、流程、文章与词典")
+    .description("查询产品或 Service 的静态知识：概念、流程、文章、词典与文档")
     .allowExcessArguments(false)
     .addHelpText("after", ({ command }) => {
       const cli = command.parent?.name() ?? "doctor";
@@ -50,6 +50,8 @@ export function registerKnowledgeCommand(program: Command, sources?: PluginSourc
   ${cli} knowledge search "runtime error"
   ${cli} knowledge search "runtime" -s <service>
   ${cli} knowledge list --all --kind dictionary
+  ${cli} knowledge list --kind document
+  ${cli} knowledge show document/<source>/<path.md>
   ${cli} knowledge show article/<id>#<section-id>
   ${cli} knowledge lookup <dictionary> <query>
 
@@ -86,14 +88,15 @@ AI 排查路径：先 search 定位知识，再 show 阅读必要正文；通过
       const options = optionsFor(command);
       const result = searchKnowledge(await plugin(command), query, options);
       output(result, () => result.matches.length
-        ? result.matches.map(match => `- ${match.ref} · ${match.title}\n  ${match.snippet}`).join("\n")
+        ? result.matches.map(match => `- ${match.ref} · ${match.title}${match.line ? ` (L${match.line})` : ""}\n  ${match.snippet}`).join("\n")
         : `No knowledge matches '${result.query}'.`, options);
     }));
   addOptions(knowledge.command("show <ref>").description("展示知识对象或 Step / Section / Entry"))
     .action(async (ref: string, _options, command: Command) => runStandaloneCommand("doctor knowledge show", async () => {
       const options = optionsFor(command);
       const { text, ...result } = readKnowledge(await plugin(command), ref, options, options.format !== "json");
-      output(result, () => `${result.ref}\n\n${text}`, options);
+      const source = result.kind === "document" && result.source ? ` · ${result.source.name}@${result.source.version}` : "";
+      output(result, () => `${result.ref}${source}\n\n${text}`, options);
     }));
   addOptions(knowledge.command("lookup <dictionary> [query]").description("列出词典，或按词条 ID、名称与别名查找"))
     .action(async (dictionary: string, query: string | undefined, _options, command: Command) => runStandaloneCommand("doctor knowledge lookup", async () => {

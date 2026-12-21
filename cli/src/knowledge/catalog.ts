@@ -1,14 +1,15 @@
 import {
   createServiceCatalog, validateKnowledgeDeclaration,
   type Knowledge, type Concept, type Workflow, type Article, type Dictionary,
-  type PluginDefinition,
+  type PluginDefinition, type KnowledgeDocument,
 } from "@compforge/doctor-plugin";
 
-export type KnowledgeKind = "concept" | "workflow" | "article" | "dictionary";
-export const KNOWLEDGE_KINDS: readonly KnowledgeKind[] = ["concept", "workflow", "article", "dictionary"];
+export const KNOWLEDGE_KINDS = ["concept", "workflow", "article", "dictionary", "document"] as const;
+export type KnowledgeKind = typeof KNOWLEDGE_KINDS[number];
 export type KnowledgeItem = { kind: "concept"; value: Concept }
   | { kind: "workflow"; value: Workflow } | { kind: "article"; value: Article }
-  | { kind: "dictionary"; value: Dictionary };
+  | { kind: "dictionary"; value: Dictionary }
+  | { kind: "document"; value: KnowledgeDocument };
 export interface KnowledgeSelection { services?: readonly string[]; all?: boolean; namespace?: string }
 export interface KnowledgeOwner {
   namespace: string;
@@ -57,6 +58,7 @@ export function knowledgeItems(knowledge: Knowledge): KnowledgeItem[] {
     ...(knowledge.workflows ?? []).map(value => ({ kind: "workflow" as const, value })),
     ...(knowledge.articles ?? []).map(value => ({ kind: "article" as const, value })),
     ...(knowledge.dictionaries ?? []).map(value => ({ kind: "dictionary" as const, value })),
+    ...(knowledge.documents ?? []).map(value => ({ kind: "document" as const, value })),
   ];
 }
 
@@ -65,8 +67,13 @@ export function ownerIdentity(owner: KnowledgeOwner) {
     description: owner.description, upstream: owner.upstream };
 }
 
+export function documentPath(id: string): string {
+  return id.split("/").map(encodeURIComponent).join("/");
+}
+
 export function knowledgeReference(owner: KnowledgeOwner, item: KnowledgeItem, childId?: string): string {
-  return `${owner.namespace}/${item.kind}/${encodeURIComponent(item.value.id)}${childId === undefined ? "" : `#${encodeURIComponent(childId)}`}`;
+  const id = item.kind === "document" ? documentPath(item.value.id) : encodeURIComponent(item.value.id);
+  return `${owner.namespace}/${item.kind}/${id}${childId === undefined ? "" : `#${encodeURIComponent(childId)}`}`;
 }
 
 export function knowledgeIndex(owner: KnowledgeOwner, kind?: KnowledgeKind) {
@@ -74,14 +81,16 @@ export function knowledgeIndex(owner: KnowledgeOwner, kind?: KnowledgeKind) {
     .filter(item => kind === undefined || item.kind === kind).map(item => ({
       ref: knowledgeReference(owner, item), kind: item.kind, id: item.value.id,
       title: item.kind === "concept" ? item.value.name : item.value.title,
-      summary: item.kind === "concept" ? item.value.description : item.value.summary,
+      summary: item.kind === "concept" ? item.value.description : item.kind === "document"
+        ? `${item.value.source.name}@${item.value.source.version}` : item.value.summary,
+      ...(item.kind === "document" ? { source: item.value.source } : {}),
     })) };
 }
 
 export interface KnowledgeReference { namespace?: string; kind: KnowledgeKind; id: string; childId?: string }
 
 export function parseKnowledgeReference(value: string): KnowledgeReference {
-  const match = /^(?:(plugin\/.+)\/)?(concept|workflow|article|dictionary)\/([^#]+)(?:#(.+))?$/.exec(value);
+  const match = /^(?:(plugin\/[^/]+(?:\/service\/[^/]+)?)\/)?(concept|workflow|article|dictionary|document)\/([^#]+)(?:#(.+))?$/.exec(value);
   if (!match) throw new Error(`Invalid knowledge reference '${value}'; use <kind>/<id>[#<child-id>]`);
   try {
     return { namespace: match[1], kind: match[2] as KnowledgeKind, id: decodeURIComponent(match[3]!),

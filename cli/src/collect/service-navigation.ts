@@ -4,7 +4,7 @@ import type { PluginDefinition } from "@compforge/doctor-plugin";
 import type { ResultRef } from "../command/manifest";
 import type { SerializeContext } from "../command/serialization/context";
 import { summaryText } from "../command/summary";
-import { knowledgeItems, knowledgeReference, selectKnowledgeOwners, type KnowledgeOwner } from "../knowledge/catalog";
+import { documentPath, knowledgeItems, knowledgeReference, selectKnowledgeOwners, type KnowledgeOwner } from "../knowledge/catalog";
 import type { CollectDelegateResult } from "./composite";
 import { readServiceEvidence, type ServiceEvidence } from "./service-evidence";
 
@@ -16,7 +16,7 @@ function serviceDirectory(name: string): string {
 
 function writeKnowledge(context: SerializeContext, owner: KnowledgeOwner | undefined, path: string): boolean {
   if (!owner) return false;
-  const items = knowledgeItems(owner.knowledge);
+  const items = knowledgeItems(owner.knowledge).filter(item => item.kind !== "document");
   if (!items.length) return false;
   try {
     const sections = items.map(item => `## ${knowledgeReference(owner, item)}\n\n${item.value.markdown()}`);
@@ -26,6 +26,31 @@ function writeKnowledge(context: SerializeContext, owner: KnowledgeOwner | undef
     context.failure(new Error(`Knowledge ${owner.namespace}: ${String(error)}`));
     return false;
   }
+}
+
+/**
+ * @spec Include every declared document even when a collector cannot identify the affected services.
+ * @why Offline readers may need a dependency outside the observed request. Keep the originals separate from evidence.
+ * @link cli/docs/commands/collect.md
+ */
+function writeDocuments(context: SerializeContext, owners: readonly KnowledgeOwner[]): string[] {
+  const lines: string[] = [];
+  for (const owner of owners) {
+    if (!owner.knowledge.documents?.length) continue;
+    const prefix = owner.service ? `${serviceDirectory(owner.service)}/documents` : "documents";
+    lines.push(`## ${summaryText(owner.namespace)}`, "");
+    for (const doc of owner.knowledge.documents) {
+      const file = `${prefix}/${doc.id}`;
+      context.writeText(`knowledge/${file}`, doc.body);
+      const { name, version, reference } = doc.source;
+      lines.push(`- [${summaryText(doc.title)}](<${documentPath(file)}>) · ${summaryText(name)}@${summaryText(version)}` +
+        (reference ? ` · ${summaryText(reference)}` : ""));
+    }
+    lines.push("");
+  }
+  if (!lines.length) return [];
+  context.writeText("knowledge/index.md", ["# 知识文档", "", ...lines].join("\n"));
+  return ["[知识文档索引](<knowledge/index.md>)", ""];
 }
 
 /** Project direct Operation declarations; preserve intra-Service hops in the chain and only link existing evidence pages. */
@@ -113,9 +138,10 @@ export function writeServiceNavigation(context: SerializeContext, steps: readonl
       }
     } catch (error) { context.failure(new Error(`Service navigation (${step.kind}): ${String(error)}`)); }
   }
-  if (!byService.size) return [];
+  const documents = writeDocuments(context, owners);
+  if (!byService.size) return documents;
   const productKnowledge = writeKnowledge(context, owners.find(owner => !owner.service), "knowledge/product.md");
-  const index = ["## Service", "", ...(productKnowledge ? ["[产品知识](<knowledge/product.md>)", ""] : [])];
+  const index = ["## Service", "", ...(productKnowledge ? ["[产品知识](<knowledge/product.md>)", ""] : []), ...documents];
   const operations = writeOperationCalls(context, plugin, byService);
   if (operations.size) index.push("[Operation 调用声明](<knowledge/operations.md>)", "");
   for (const owner of owners) {
