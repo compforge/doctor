@@ -99,10 +99,16 @@ biz-id 的数据面组合使用 `doctor-collect-batch-<timestamp>.html/.tar.gz`�
 
 服务页可附当前 Plugin 版本声明的 `knowledge.md`，产品级知识由各页引用同一份
 `knowledge/product.md`。知识解释术语、状态及服务关系，现场判断引用本包证据。
-有文档时先读 `knowledge/index.md`，按症状、服务或错误码选择条目。归档保留所有声明的
-Document 及来源版本，包括本次没有证据的服务，便于离线核对跨服务问题。产品原文位于
-`knowledge/documents/<source>/`，服务原文位于 `knowledge/services/<service>/documents/<source>/`。
-同源文档不同版本需要按现场版本核实。文档不授予现场操作权限。
+
+有文档时先读 `knowledge/index.md`，按产品或服务查找原文及来源版本。归档保留所有声明的
+Document，包括本次没有证据的服务。同一来源、同一版本的原文按源目录放在一起，跨服务相对链接
+可以直接打开。链接指向的文档也需要由 Plugin 声明。多个所有者共享同一篇原文时，索引分别列出，
+正文只保存一份。同版本同路径的正文冲突或路径仅大小写、Unicode 规范形式不同会记录序列化失败。
+
+默认目录是 `knowledge/documents/<source>/`。同名来源的其他版本单独存放在
+`knowledge/snapshots/<digest>/<source>/`。读取新旧归档时均以索引链接为准，并按现场版本核实。
+文档不授予现场操作权限。
+
 有 Operation 声明时，`knowledge/operations.md` 按服务列出 Operation 和直接调用目标，
 保留服务内部调用。服务页按 `calls`（常规路径）与 `mayCalls`（条件路径）分列直接上游调用方、
 下游被调用方，同组内每个 Service 只展示一次。对端有证据页时可以直接跳转。

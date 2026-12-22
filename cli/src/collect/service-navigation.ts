@@ -29,20 +29,35 @@ function writeKnowledge(context: SerializeContext, owner: KnowledgeOwner | undef
 }
 
 /**
- * @spec Include every declared document even when a collector cannot identify the affected services.
- * @why Offline readers may need a dependency outside the observed request. Keep the originals separate from evidence.
+ * @spec Keep each source revision in one tree across Product and Service owners, even without collected evidence.
+ * @why Relative links in the original Markdown depend on the source layout. Ownership belongs in the index.
  * @link cli/docs/commands/collect.md
  */
 function writeDocuments(context: SerializeContext, owners: readonly KnowledgeOwner[]): string[] {
   const lines: string[] = [];
+  const primary = new Map<string, string>();
+  const written = new Map<string, { file: string; body: string; owner: string }>();
   for (const owner of owners) {
     if (!owner.knowledge.documents?.length) continue;
-    const prefix = owner.service ? `${serviceDirectory(owner.service)}/documents` : "documents";
     lines.push(`## ${summaryText(owner.namespace)}`, "");
     for (const doc of owner.knowledge.documents) {
-      const file = `${prefix}/${doc.id}`;
-      context.writeText(`knowledge/${file}`, doc.body);
       const { name, version, reference } = doc.source;
+      const source = name.normalize("NFC").toLowerCase();
+      const revision = JSON.stringify([name, version]);
+      if (!primary.has(source)) primary.set(source, revision);
+      // Version strings are opaque metadata and may contain path separators.
+      const root = primary.get(source) === revision ? "documents"
+        : `snapshots/${createHash("sha256").update(revision).digest("hex")}`;
+      const file = `${root}/${doc.id}`;
+      const key = file.normalize("NFC").toLowerCase();
+      const previous = written.get(key);
+      if (!previous) {
+        context.writeText(`knowledge/${file}`, doc.body);
+        written.set(key, { file, body: doc.body, owner: owner.namespace });
+      } else if (previous.file !== file || previous.body !== doc.body) {
+        context.failure(new Error(`Conflicting knowledge document ${doc.id} at ${version} (${previous.owner}, ${owner.namespace})`));
+        continue;
+      }
       lines.push(`- [${summaryText(doc.title)}](<${documentPath(file)}>) · ${summaryText(name)}@${summaryText(version)}` +
         (reference ? ` · ${summaryText(reference)}` : ""));
     }

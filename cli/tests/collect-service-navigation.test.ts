@@ -6,28 +6,35 @@ import { join, posix } from "node:path";
 import { conceptToMarkdown, createServiceCatalog, knowledgeDocument, type Knowledge } from "@compforge/doctor-plugin";
 import { inspectExtension, traceExtension } from "../../packages/plugin/tests/extension-fixture";
 import { createCollectCommand, type CollectInput } from "../src/collect/composite";
+import { writeServiceNavigation } from "../src/collect/service-navigation";
+import { SerializeContext } from "../src/command/serialization/context";
 import { CommandContext, CommandStatus } from "../src/command";
 import { finalizeResult } from "./report-fixture";
 
+const component = { name: "example", repository: { forge: { name: "example" }, path: "example" } };
+
 test("delivered Service pages address source records, gaps, shared traces and pinned Knowledge", async () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-service-navigation-"));
-  const document = knowledgeDocument({ name: "manual", version: "rev7" }, "guide/queue.md", "# Queues\n\nOriginal.\n");
+  const source = { name: "manual", version: "rev7" };
+  const document = knowledgeDocument(source, "guide/queue.md", "# Queues\n\nOriginal. [Retry](../api/retry%20job.md)\n");
+  const retry = knowledgeDocument(source, "api/retry job.md", "# Retry\n\n[Limits](../worker/limits.md)\n");
+  const limits = knowledgeDocument(source, "worker/limits.md", "# Limits\n");
   const knowledge: Knowledge = { markdown: () => "", documents: [document], concepts: [
     { id: "job", name: "Job", description: "A Job owns attempts.", markdown() { return conceptToMarkdown(this); } },
   ] };
-  const component = { name: "example", repository: { forge: { name: "example" }, path: "example" } };
   const saveJob = new Operation({ serviceName: "worker", name: "save" });
   const lookup = new Operation({ serviceName: "unused", name: "lookup" });
   const validate = new Operation({ serviceName: "api", name: "validate", calls: [saveJob.id()] });
   const submit = new Operation({ serviceName: "api", name: "submit", calls: [validate.id(), saveJob.id()], mayCalls: [lookup.id()] });
   const plugin = { id: "demo", version: "2.1.0", knowledge, services: createServiceCatalog([
-    { name: "api", description: "Handles requests", aliases: ["api-span"], knowledge, workloads: [], component, operations: [submit, validate],
+    { name: "api", description: "Handles requests", aliases: ["api-span"], knowledge: { ...knowledge, documents: [document, retry] },
+      workloads: [], component, operations: [submit, validate],
       logs: {}, extensions: [
         inspectExtension({ access: {}, accepts: ["biz_id"], provides: ["reference"], expands: [], inspect: async () => [] }),
         traceExtension({ access: {}, endpoint: { host: "test", port: 80 }, resolve: async () => undefined }),
       ] },
     { name: "worker", workloads: [], component, operations: [saveJob] },
-    { name: "unused", workloads: [], component, operations: [lookup], knowledge },
+    { name: "unused", workloads: [], component, operations: [lookup], knowledge: { ...knowledge, documents: [limits] } },
   ]) };
   const context = new CommandContext({}, undefined, { plugin });
   const input: CollectInput = { kinds: ["data", "trace", "log"], bizIds: ["request-a", "request-b"] };
@@ -107,12 +114,56 @@ test("delivered Service pages address source records, gaps, shared traces and pi
     expect(read("knowledge/product.md")).toContain("A Job owns attempts");
     expect(read("knowledge/product.md")).not.toContain("Original.");
     expect(summary).toContain("knowledge/index.md");
-    expect(read("knowledge/index.md")).toContain("manual@rev7");
-    for (const prefix of ["", "services/api/", "services/unused/"]) {
-      const file = `knowledge/${prefix}documents/manual/guide/queue.md`;
-      expect(index.files[file]).toBeDefined();
-      expect(read(file)).toBe(document.body);
+    const documents = read("knowledge/index.md");
+    expect(documents).toContain("manual@rev7");
+    expect(documents).toContain("## plugin/demo/service/unused");
+    expect(documents).toContain("documents/manual/api/retry%20job.md");
+    expect(documents.match(/documents\/manual\/guide\/queue.md/g)).toHaveLength(2);
+    expect(Object.keys(index.files).filter(file => file.includes("/documents/")).sort()).toEqual(
+      [document, retry, limits].map(doc => `knowledge/documents/${doc.id}`).sort());
+    // @case Follow Product → Service → Service without evidence using only links from the extracted archive.
+    let file = "knowledge/documents/manual/guide/queue.md";
+    for (const doc of [document, retry, limits]) {
+      const body = read(file);
+      expect(body).toBe(doc.body);
+      const href = body.match(/\]\(([^)]+)\)/)?.[1];
+      if (href) file = posix.join(posix.dirname(file), decodeURIComponent(href));
     }
     expect(read("AGENTS.md")).toContain("按 Service 职责选择服务页");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("document versions have separate trees and conflicting copies cannot overwrite the original", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-document-versions-"));
+  const source = { name: "manual", version: "v1" };
+  const next = { ...source, version: "release/next" };
+  const knowledge = (documents: Knowledge["documents"]) => ({ markdown: () => "", documents });
+  const plugin = {
+    id: "demo", version: "1", knowledge: knowledge([knowledgeDocument(source, "jobs.md", "Original")]),
+    services: createServiceCatalog([
+      { name: "worker", workloads: [], component, knowledge: knowledge([knowledgeDocument(next, "jobs.md", "[Runs](runs.md)")]) },
+      { name: "api", workloads: [], component, knowledge: knowledge([
+        knowledgeDocument(next, "runs.md", "Runs"),
+        knowledgeDocument(source, "jobs.md", "Conflicting copy"),
+      ]) },
+      { name: "queue", workloads: [], component, knowledge: knowledge([knowledgeDocument(source, "JOBS.md", "Original")]) },
+    ]),
+  };
+  try {
+    const context = await SerializeContext.create(root, { name: "collect", serialize: async writer => {
+      writeServiceNavigation(writer, [], []);
+      return { files: {} };
+    } }, { status: CommandStatus.Ok, output: undefined, artifacts: [] }, undefined, "evidence", plugin);
+    const read = (path: string) => readFileSync(join(root, path), "utf8");
+    const { serialization, files } = JSON.parse(read("manifest.json"));
+    expect(context.failed).toBe(true);
+    expect(serialization.errors).toHaveLength(2);
+    expect(serialization.errors[0]).toContain("Conflicting knowledge document manual/jobs.md");
+    expect(read("knowledge/documents/manual/jobs.md")).toBe("Original");
+    const links = [...read("knowledge/index.md").matchAll(/\]\(<([^>]+)>\)/g)].map(m => `knowledge/${m[1]}`);
+    expect(links).toHaveLength(3);
+    for (const link of links) expect(files[link]).toBeDefined();
+    expect(read(links[1]!)).toBe("[Runs](runs.md)");
+    expect(read(posix.join(posix.dirname(links[1]!), "runs.md"))).toBe("Runs");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
