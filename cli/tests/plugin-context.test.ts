@@ -404,13 +404,22 @@ test("repeated successful access prints once, and reuse never bypasses a caller'
 });
 
 
-test("Pod relay is shared across Services, scoped by namespace, and permission checked for every borrower", async () => {
+test("Pod relay is shared across authorized Services and survives cancellation of one borrower", async () => {
   const { ClientManager } = await import("@compforge/harness-common");
   const { PodRelayTransport } = await import("@compforge/harness-toolbox/transport");
   const root = new ClientManager();
   const instances: object[] = [];
+  let releaseMapping!: (endpoint: { host: string; port: number }) => void;
+  const mapping = new Promise<{ host: string; port: number }>(resolve => { releaseMapping = resolve; });
+  let bothWaiting!: () => void;
+  const joined = new Promise<void>(resolve => { bothWaiting = resolve; });
+  let waiting = 0;
   const connect = spyOn(PodRelayTransport.prototype, "connect").mockImplementation(function (this: object, endpoint) {
     instances.push(this);
+    if (endpoint.port === 3307) {
+      if (++waiting === 2) bothWaiting();
+      return mapping;
+    }
     return Promise.resolve({ ...endpoint, host: "127.0.0.1" });
   });
   const close = spyOn(PodRelayTransport.prototype, "dispose");
@@ -441,18 +450,26 @@ test("Pod relay is shared across Services, scoped by namespace, and permission c
     await Promise.all([first.infra.kubernetes.podRelay(endpoint), second.infra.kubernetes.podRelay(endpoint)]);
     expect(instances).toHaveLength(2);
     expect(instances[0]).toBe(instances[1]);
+    const slowTarget = { ...endpoint, port: 3307 };
+    const cancelled = first.infra.kubernetes.podRelay(slowTarget).catch(error => error);
+    const survivor = second.infra.kubernetes.podRelay(slowTarget);
+    await joined;
     await first.dispose();
+    expect(await cancelled).toBe(first.signal.reason);
+    releaseMapping({ host: "127.0.0.1", port: 3307 });
+    expect(await survivor).toEqual({ host: "127.0.0.1", port: 3307 });
+    expect(instances.slice(2, 4).every(instance => instance === instances[0])).toBe(true);
     expect(close).not.toHaveBeenCalled();
     await second.infra.kubernetes.podRelay(endpoint);
-    expect(instances[2]).toBe(instances[0]);
+    expect(instances[4]).toBe(instances[0]);
     await context("third", "other").infra.kubernetes.podRelay(endpoint);
-    expect(instances[3]).not.toBe(instances[0]);
+    expect(instances[5]).not.toBe(instances[0]);
     for (const missing of needs) {
       await expect(context("denied", "test", needs.filter(need => need !== missing))
         .infra.kubernetes.podRelay(endpoint)).rejects.toThrow("未声明 Kubernetes access");
     }
     await expect(second.infra.kubernetes.inNamespace("other").podRelay(endpoint)).rejects.toThrow("未声明");
-    expect(instances).toHaveLength(4);
+    expect(instances).toHaveLength(6);
     await root.dispose();
     expect(close).toHaveBeenCalledTimes(2);
     await expect(second.infra.kubernetes.podRelay(endpoint)).rejects.toThrow();

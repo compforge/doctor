@@ -7,7 +7,7 @@ import { hostname } from "node:os";
 import { clientKey } from "@compforge/harness-common";
 import { ClientManager } from "@compforge/harness-common";
 import { resolveKubernetesEnvironment, bindKubernetesEnvironment, type ResolvedKubernetesEnvironment } from "../infra/k8s/environment";
-import { sharedPodRelay } from "../datasource/pod-relay";
+import { connectPodRelay, podRelayProvider } from "../datasource/pod-relay";
 import type { KubernetesAccess as ToolboxKubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import type { NamespaceResources, ResourceRequestOptions } from "@compforge/harness-toolbox/kubernetes/resources";
 import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
@@ -244,8 +244,7 @@ export function createPluginContext(
     if (options.environment.kind !== "kubernetes" || !executor) throw new Error("This Extension context has no Kubernetes target");
     return clients.get(clusterSource);
   };
-  const relay = (ns: string) => sharedPodRelay(clients, { ...kube, namespace: ns },
-    ns === kube.namespace ? executor : new KubectlExecutor({ ...kube, namespace: ns }));
+  const relay = (ns: string) => podRelayProvider({ ...kube, namespace: ns }, ns === kube.namespace ? executor : undefined);
   const disposers: Array<() => void | Promise<void>> = [];
   let disposal: Promise<void> | undefined;
   const access = (accessSignal: AbortSignal, client?: ToolboxKubernetesAccess): PluginClientContext => ({
@@ -262,7 +261,7 @@ export function createPluginContext(
         if (!executor || options.environment.kind !== "kubernetes") throw new Error("This Extension context has no Kubernetes target");
         return executor.run(args, runOptions);
       } }, kube.namespace, accessSignal, options.capability, async (ns, target) => (client ?? await cluster()).forward(ns, target),
-      async (ns, target) => (await relay(ns)).connect(target),
+      (ns, target) => connectPodRelay(clients, relay(ns), target, accessSignal),
       async (namespace, target, paths, limits) => {
         const file = await clients.get(new PodFileDataSource(clusterSource, { namespace, ...target }, paths, { concurrency: 4 }));
         return file.read(limits);
