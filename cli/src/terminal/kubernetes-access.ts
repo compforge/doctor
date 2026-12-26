@@ -1,3 +1,4 @@
+import { traceStep } from "../command/execution-trace";
 import { KubernetesError } from "@compforge/harness-toolbox/errors";
 import {
   accessLabel,
@@ -34,7 +35,8 @@ export async function enforceKubernetesAccess(
   context: KubernetesAccessContext,
   contract: KubernetesAccessContract,
 ): Promise<KubernetesAccessEvaluation> {
-  const evaluation = await context.evaluate(contract);
+  const evaluation = await traceStep("kubernetes.access", { command: contract.command, checks: contract.needs.length },
+    () => context.evaluate(contract), result => result.runnable ? "ok" : "denied");
   for (const fact of evaluation.facts) {
     const label = accessLabel(fact.need.rule);
     const scope = contract.namespace ? `，namespace=${contract.namespace}` : "";

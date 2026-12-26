@@ -1,3 +1,4 @@
+import { traceStep } from "../../command/execution-trace";
 import { resolveRequestWorkloads } from "../request-workloads";
 import { gapMessages } from "../evidence-gaps";
 import { inspectCollectionScope } from "./model";
@@ -33,6 +34,7 @@ import {
 import { containerEnvironmentTargets, makeServiceTargetsInspect } from "./fact/inspect";
 import type {
   CollectInspectCliOpts,
+  InspectConfig,
   InspectCommandContext,
   InspectDiagnosis,
   InspectFacts
@@ -60,17 +62,18 @@ export async function runCollectInspect(
   injectedExecutor?: Executor,
 ): Promise<CommandResult<void>> {
   const startedAt = new Date().toISOString();
-  let config;
+  let resolved: InspectConfig | undefined;
   try {
-    config = await resolveInspectConfig(opts, plugin, commandContext, injectedExecutor);
+    resolved = await resolveInspectConfig(opts, plugin, commandContext, injectedExecutor);
   } catch (error) {
     useLogger().error(`${error instanceof Error ? error.message : String(error)}`);
     return commandOutcome(2);
   }
-  if (!config) {
+  if (!resolved) {
     useLogger("collect").warn("已取消");
     return commandOutcome(130);
   }
+  let config = resolved;
   const executor = injectedExecutor ?? new KubectlExecutor(config.kube);
   if (!injectedExecutor) {
     await requireKubernetesChannel({
@@ -84,7 +87,9 @@ export async function runCollectInspect(
   const authorization = resolveKubernetesCommandContext(executor, commandContext).access;
   let services;
   try {
-    services = await resolveInspectServiceSelection({ config, catalog: plugin.services, executor });
+    services = await traceStep("inspect.selection", { selection: "services" },
+      () => resolveInspectServiceSelection({ config, catalog: plugin.services, executor }),
+      value => value === undefined ? "cancelled" : "ok");
   } catch (error) {
     useLogger().error(`${error instanceof Error ? error.message : String(error)}`);
     return commandOutcome(2);
@@ -107,7 +112,8 @@ export async function runCollectInspect(
     plugin = { ...plugin, services: requestWorkloads.catalog };
   }
   const selectedDefinitions = services.map((name) => plugin.services.find(name)!);
-  const includeDeploymentConfig = await resolveInspectDeploymentSelection({ config });
+  const includeDeploymentConfig = await traceStep("inspect.selection", { selection: "deployment-config" },
+    () => resolveInspectDeploymentSelection({ config }), value => value === undefined ? "cancelled" : "ok");
   if (includeDeploymentConfig === undefined) {
     useLogger("collect").warn("已取消");
     return commandOutcome(130);
@@ -116,7 +122,8 @@ export async function runCollectInspect(
   useLogger().info(includeDeploymentConfig
       ? "[collect] Deployment Env/ConfigMap：纳入采集\n"
       : "[collect] Deployment Env/ConfigMap：未纳入本次采集范围");
-  const includeDependencies = await resolveInspectDependencySelection({ config });
+  const includeDependencies = await traceStep("inspect.selection", { selection: "dependencies" },
+    () => resolveInspectDependencySelection({ config }), value => value === undefined ? "cancelled" : "ok");
   if (includeDependencies === undefined) {
     useLogger("collect").warn("已取消");
     return commandOutcome(130);

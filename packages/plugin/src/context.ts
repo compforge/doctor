@@ -35,6 +35,11 @@ export interface PluginInfra {
   kubernetes: KubernetesAccess;
   /** Profile 中显式配置的数据库身份，仅作为 Service 运行时配置的兜底。 */
   databaseIdentity?: DatabaseIdentity;
+  /** Successful MySQL routes in this execution and target. Query credentials remain client-owned. */
+  mysqlRoutes?: {
+    prefersPodRelay(endpoint: { host: string; port: number }): boolean;
+    record(endpoint: { host: string; port: number }, transport: string): void;
+  };
 }
 
 /** Client factories receive root-owned access; never capture a capability call's context. */

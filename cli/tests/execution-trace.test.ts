@@ -1,3 +1,5 @@
+import { runCollectInspect } from "../src/collect/inspect";
+import { inspectCommand } from "../src/collect/inspect/command";
 import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +10,7 @@ import { runInspects } from "../src/collect/inspect-engine";
 import { runProbes } from "../src/collect/probe-engine";
 import { createHostPluginContext } from "../src/plugin/context";
 import { invokeOperation } from "../src/plugin/operation";
-import { logService } from "./log-fixture";
+import { logPlugin, logService } from "./log-fixture";
 import type { Manifest } from "../src/command/manifest";
 
 interface RecordLine {
@@ -145,4 +147,27 @@ test("cancelled commands retain failed probe timing without copying error messag
   expect(code).toBe(130);
   expect(ends.find(row => row.event === "collect.probe")?.outcome).toBe("failed");
   expect(ends.at(-1)?.outcome).toBe("cancelled");
+});
+
+test("Inspect traces its choices and permission preflight before reading workload evidence", async () => {
+  const plugin = logPlugin(logService("sample"));
+  const command = defineCommand({
+    name: "doctor inspect",
+    serialize: inspectCommand.serialize,
+    prepare: async () => ({}),
+    run: (context) => runCollectInspect({ namespace: "demo", services: ["sample"],
+      deploymentConfig: false, dependencies: false }, plugin, context, {
+      exec: async () => { throw new Error("Unexpected fixture exec"); },
+      run: async args => ({ command: args, ok: true, exitCode: 0, timedOut: false, durationMs: 1, stderr: "",
+        stdout: args[0] === "auth" ? "yes" : args[0] === "config"
+          ? "test\nhttps://example.invalid" : '{"kind":"List","items":[]}' }),
+    }),
+  });
+  const { starts, code } = await execute(command, {});
+  expect(code).toBe(0);
+  const choices = starts.filter(row => row.event === "inspect.selection");
+  expect(choices.map(row => row.data.selection)).toEqual(["services", "deployment-config", "dependencies"]);
+  const preflight = starts.find(row => row.event === "kubernetes.access");
+  expect(preflight?.data.command).toBe("doctor inspect");
+  expect(preflight?.parent).toBe(choices[0]?.parent);
 });
