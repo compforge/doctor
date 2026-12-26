@@ -15,12 +15,12 @@ function renderLogViewer(chunks: readonly string[]): string {
   return `<div class="log-viewer">
     <div class="log-toolbar">
       <label class="log-search-field">搜索日志
-        <input type="search" class="log-search" placeholder="关键字、Service、Pod 或 Container" autocomplete="off">
+        <input type="search" class="log-search" placeholder="关键字、Service、Pod、Container 或日志源" autocomplete="off">
       </label>
       <label>Service
         <select class="log-service-filter"></select>
       </label>
-      <label>Pod
+      <label>Pod / 日志源
         <select class="log-pod-filter"></select>
       </label>
     </div>

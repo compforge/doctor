@@ -1,15 +1,14 @@
-import { KubernetesClient } from "@compforge/harness-toolbox/kubernetes/client";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { startS3Fixture } from "./s3-fixture";
 import { expect, spyOn, test } from "bun:test";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
-import type { KubernetesPodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
 import { redisDataSource, s3DataSource } from "@compforge/doctor-plugin";
 import { RedisClient } from "@compforge/harness-toolbox/kv/redis";
 import { CommandContext, CommandStatus, defineCommand } from "../src/command";
 import { resolveDataSourceTarget } from "../src/datasource/workload";
 import { borrowServiceClient } from "../src/datasource/client";
 import { resolveKubernetesEnvironment } from "../src/infra/k8s/environment";
-import { instanceLogAccess } from "../src/infra/k8s/instance-log";
+import { PodLogDataSource } from "@compforge/harness-toolbox/kubernetes/pod/log/datasource";
 import { logPlugin, logService } from "./log-fixture";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -109,36 +108,32 @@ test("Explicit kubeconfig chooses Environment even when profile kubeconfig is in
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("Log reads reject a replacement before capture and mark an in-stream replacement unavailable", async () => {
+test("Pod log reads reject missing identity, restarts and in-stream replacement", async () => {
   const f = executor();
+  const command = new CommandContext({});
   let reads = 0;
-  const access: KubernetesPodLogAccess = {
-    clientVersion: async () => ({ ...ok, stdout: "test" }),
-    listServicePods: async () => { throw new Error("No name-based discovery"); },
-    collectPodLogs: async () => {
-      reads++; f.pod.metadata.uid = "replacement";
-      return { ...ok, stdout: "foreign logs", captureStatus: "complete", bytesRead: 12, attempts: 1 };
-    },
+  const provider = {
+    clientKey: "test-pods",
+    createClient: () => ({
+      async initialize() {}, async dispose() {},
+      get: async () => f.pod,
+      logs: async () => {
+        reads++; f.pod.metadata.uid = "replacement";
+        return { ...ok, stdout: "foreign logs", captureStatus: "complete" as const, bytesRead: 12, attempts: 1 };
+      },
+    }),
   };
-  const expected = { pod: "physical-0", container: "app", uid: "uid-a", instance: JSON.stringify(["uid-a", "runtime-a"]) };
-  const guarded = instanceLogAccess(access, f.exec, expected);
-  expect((await guarded.collectPodLogs(expected)).captureStatus).toBe("unavailable");
-  expect(reads).toBe(1);
-  expect((await guarded.collectPodLogs(expected)).captureStatus).toBe("unavailable");
-  expect(reads).toBe(1);
-});
-
-test("Log verification detects container restarts and marks missing runtime identity partial", async () => {
-  const f = executor();
-  const access: KubernetesPodLogAccess = {
-    clientVersion: async () => ({ ...ok, stdout: "test" }),
-    listServicePods: async () => { throw new Error("unused"); },
-    collectPodLogs: async () => ({ ...ok, stdout: "logs", captureStatus: "complete", bytesRead: 4, attempts: 1 }),
-  };
-  const expected = { pod: "physical-0", container: "app", uid: "uid-a" };
-  expect((await instanceLogAccess(access, f.exec, expected).collectPodLogs(expected)).captureStatus).toBe("partial");
-  expect((await instanceLogAccess(access, f.exec, { ...expected, instance: JSON.stringify(["uid-a", "old-runtime"]) })
-    .collectPodLogs(expected)).captureStatus).toBe("unavailable");
+  try {
+    const client = await command.clients.get(new PodLogDataSource(provider, command.limits.logs, command.limits.logBytes));
+    const capture = (containerId: string) => client.capture({ namespace: "demo", pod: "physical-0", container: "app", uid: "uid-a", containerId },
+      { maxBytes: 1024, timeoutMs: 1000, onRecord() {} });
+    expect(() => capture("")).toThrow("Incomplete");
+    expect((await capture("previous")).captureStatus).toBe("unavailable");
+    expect(reads).toBe(0);
+    expect((await capture("runtime-a")).captureStatus).toBe("unavailable");
+    expect((await capture("runtime-a")).captureStatus).toBe("unavailable");
+    expect(reads).toBe(1);
+  } finally { await command.disposeClients(); }
 });
 
 test("S3 source resolves once through root ClientManager without a configuration Pod", async () => {
@@ -249,7 +244,7 @@ test("Redis source preserves timeout budgets and propagates run cancellation to 
       name: "redis-read",
       prepare: async () => target,
       run: async ctx => {
-        const client = await borrowServiceClient(ctx, { profileName: "default", kubernetes: { namespace: "demo", namespaceSource: "default", kubeconfigSource: "default" } },
+        const client = await borrowServiceClient(ctx, { kubernetes: { namespace: "demo" } },
           f.exec, service.name, { access: {} }, source);
         expect(client.target).toEqual(target);
         expect(timeoutMs).toBe(2_000);
@@ -325,7 +320,7 @@ for (const crossNamespace of [true, false]) {
       return new Response(null, { headers: { "content-length": "7" } });
     });
     const forwarded: string[] = [];
-    const forward = spyOn(KubernetesClient.prototype, "forward").mockImplementation(async (namespace, target) => {
+    const forward = spyOn(KubernetesAccess.prototype, "forward").mockImplementation(async (namespace, target) => {
       forwarded.push(namespace);
       expect(target.host).toBe("minio.storage");
       const local = new URL(fixture.target.endpoint);

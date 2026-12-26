@@ -45,6 +45,10 @@ function mountLogViewer(viewer) {
     console.error('[doctor-report] log-viewer:parse-failed', error);
     return;
   }
+  for (const record of records) {
+    record._origin = record.instance === 'source'
+      ? 'source/' + record.sourceId + ' target/' + (record.targetId ?? '?') : record.pod;
+  }
   const logs = records.filter((record) => record.kind === 'log');
   const errors = records.filter((record) => record.kind === 'collection_error');
   const services = Array.from(new Set(logs.map((record) => record.service))).sort();
@@ -52,8 +56,8 @@ function mountLogViewer(viewer) {
   const streamRecords = new Map();
   logs.forEach((record) => {
     record._timestampMs = record.timestamp ? Date.parse(record.timestamp) : NaN;
-    const key = record.service + '\\u0000' + record.pod + '\\u0000'
-      + (record.container ?? '') + '\\u0000' + record.instance;
+    const key = record.service + '\\u0000' + record._origin + '\\u0000'
+      + (record.stream ?? record.container ?? '') + '\\u0000' + record.instance;
     const stream = streamRecords.get(key) ?? [];
     record._stream = stream;
     record._streamOffset = stream.length;
@@ -85,8 +89,8 @@ function mountLogViewer(viewer) {
     const selectedService = serviceFilter.value;
     const pods = Array.from(new Set(logs
       .filter((record) => !selectedService || record.service === selectedService)
-      .map((record) => record.pod))).sort();
-    populateSelect(podFilter, pods, '全部 Pod');
+      .map((record) => record._origin))).sort();
+    populateSelect(podFilter, pods, '全部 Pod / 日志源');
   }
 
   function timeValue(input) {
@@ -105,8 +109,8 @@ function mountLogViewer(viewer) {
     const service = serviceFilter.value;
     const pod = podFilter.value;
     return logs.filter((record) =>
-      (!service || record.service === service) && (!pod || record.pod === pod)
-      && (!query || [record.service, record.pod, record.container ?? '', messageOf(record)].join(' ').toLocaleLowerCase().includes(query))
+      (!service || record.service === service) && (!pod || record._origin === pod)
+      && (!query || [record.service, record._origin, record.stream ?? record.container ?? '', messageOf(record)].join(' ').toLocaleLowerCase().includes(query))
     );
   }
 
@@ -208,9 +212,9 @@ function mountLogViewer(viewer) {
     service.className = 'log-source';
     service.textContent = record.service;
     const pod = document.createElement('span');
-    pod.textContent = record.pod;
+    pod.textContent = record._origin;
     const container = document.createElement('span');
-    container.textContent = record.container ?? '';
+    container.textContent = record.stream ?? record.container ?? '';
     const instance = document.createElement('span');
     instance.className = record.instance === 'previous' ? 'log-instance-previous' : '';
     instance.textContent = record.instance;
@@ -221,6 +225,7 @@ function mountLogViewer(viewer) {
     header.append(time, service, pod, container, instance, contextButton);
     const message = document.createElement('pre');
     message.className = 'log-message';
+    if (record.owner) message.append('[owner:' + record.owner.identity.kind + '=' + record.owner.identity.value + '] ');
     if (record.matches?.length) {
       const correlation = document.createElement('span');
       correlation.textContent = '[' + record.matches.map(match => match.kind + ':' + match.identity.kind + '=' + match.identity.value).join(', ') + '] ';
@@ -294,7 +299,7 @@ function mountLogViewer(viewer) {
     errorsView.hidden = false;
     errorsView.querySelector('.log-error-count').textContent = String(errors.length);
     errorsBody.textContent = errors.map((record) =>
-      '[service/' + record.service + ' pod/' + record.pod + '] ' + messageOf(record)
+      '[service/' + record.service + ' ' + record._origin + '] ' + messageOf(record)
     ).join('\\n');
   }
   search.addEventListener('input', () => {

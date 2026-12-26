@@ -7,7 +7,7 @@ import { clientKey } from "@compforge/harness-common";
 import { ClientManager } from "@compforge/harness-common";
 import { resolveKubernetesEnvironment, bindKubernetesEnvironment, type ResolvedKubernetesEnvironment } from "../infra/k8s/environment";
 import { sharedPodRelay } from "../datasource/pod-relay";
-import { KubernetesClient } from "@compforge/harness-toolbox/kubernetes/client";
+import type { KubernetesAccess as ToolboxKubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import type { NamespaceResources, ResourceRequestOptions } from "@compforge/harness-toolbox/kubernetes/resources";
 import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
 import { currentCommandClients, currentCommandSignal, onCommandDispose } from "../command/execution-scope";
@@ -209,7 +209,7 @@ export function createPluginContext(
     ns === kube.namespace ? executor : new KubectlExecutor({ ...kube, namespace: ns }));
   const disposers: Array<() => void | Promise<void>> = [];
   let disposal: Promise<void> | undefined;
-  const access = (accessSignal: AbortSignal, client?: KubernetesClient): PluginClientContext => ({
+  const access = (accessSignal: AbortSignal, client?: ToolboxKubernetesAccess): PluginClientContext => ({
     logger: { debug: message => useLogger("plugin").debug(message), info: message => useLogger("plugin").info(message) },
     target: { env: options.environment.name, namespace: kube.namespace, service: bindService(options.service, options.environment), endpoint: options.endpoint },
     config: options.config ?? {},

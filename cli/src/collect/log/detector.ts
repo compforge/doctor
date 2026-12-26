@@ -17,18 +17,23 @@ export function buildLogEvidence(
 export function detectLogEvidenceGaps(
   evidence: LogEvidence,
 ): EvidenceGapFinding[] {
+  const sourceGaps = evidence.observations.flatMap(item => (item.sources ?? []).flatMap((source, index) => {
+    if (source.captureStatus === "complete") return [];
+    const label = [item.service, source.sourceId, source.targetId].filter(Boolean).join("/");
+    return evidenceGaps(`log:source:${item.service}:${index}`, [`${label} ${source.captureStatus}：${source.reason ?? "日志覆盖不完整"}`], evidence);
+  }));
   if (evidence.facts.runtime.status !== "collected") {
-    return evidenceGaps("log:runtime", [evidence.facts.runtime.reason], evidence);
+    return [...sourceGaps, ...evidenceGaps("log:runtime", [evidence.facts.runtime.reason], evidence)];
   }
   if (evidence.facts.servicePods.status !== "collected") {
-    return evidenceGaps("log:service-pods", [evidence.facts.servicePods.reason], evidence);
+    return [...sourceGaps, ...evidenceGaps("log:service-pods", [evidence.facts.servicePods.reason], evidence)];
   }
 
   const targets = evidence.facts.servicePods;
   const findings = evidence.observations.flatMap((observation) => {
     const gaps = targets.missing[observation.service] ?? [];
     const discovery: EvidenceGapFinding[] = gaps.length ? [...evidenceGaps(`log:service:${observation.service}`, gaps, evidence)] : [];
-    if (!observation.pods.length) {
+    if (!observation.pods.length && !observation.sources?.length) {
       return discovery.length ? discovery : evidenceGaps(
         `log:service:${observation.service}`,
         [`Service ${observation.service} 没有可采集日志的 Pod`], evidence
@@ -44,6 +49,6 @@ export function detectLogEvidenceGaps(
     })];
   });
 
-  return evidence.observations.length ? findings
+  return evidence.observations.length ? [...findings, ...sourceGaps]
     : evidenceGaps("log:collection", ["Log Probe 未返回任何 Service 日志证据"], evidence);
 }

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { allRequestWorkloads, createServiceCatalog, type CollectWindow, type Fact } from "@compforge/doctor-plugin";
 import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { ClientNodePodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { parsePods } from "@compforge/harness-toolbox/kubernetes/pod";
 import type { PodLogRequest } from "@compforge/harness-toolbox/kubernetes/pod/log";
 import { inspectExtension, traceExtension } from "../../packages/plugin/tests/extension-fixture";
@@ -13,7 +13,7 @@ import { createCollectCommand } from "../src/collect/composite";
 import { logCommand } from "../src/collect/log/command";
 import { selectLogTimeWindow } from "../src/collect/log/window";
 import type { DataLogWindow } from "../src/collect/log/data-window";
-import { logService, podDiscoveryExecutor } from "./log-fixture";
+import { mockPodGet, logService, podDiscoveryExecutor } from "./log-fixture";
 
 const from = "2026-11-04T09:00:00Z", to = "2026-11-04T09:01:00Z";
 const identity = { kind: "run_id", value: "biz-a" };
@@ -90,9 +90,9 @@ for (const variant of ["standalone", "composite", "invalid", "explicit", "trace-
   const discovery = podDiscoveryExecutor(pods);
   const ensure = spyOn(context, "ensureEnvironment").mockResolvedValue(undefined);
   const exec = spyOn(KubectlExecutor.prototype, "run").mockImplementation(args => args[0] === "auth" ? Promise.resolve({ ...ok, stdout: "yes\n" }) : discovery.run(args));
-  const version = spyOn(ClientNodePodLogAccess.prototype, "clientVersion").mockResolvedValue(ok);
+  const get = mockPodGet(discovery);
   const requests: PodLogRequest[] = [];
-  const logs = spyOn(ClientNodePodLogAccess.prototype, "collectPodLogs").mockImplementation(async request => {
+  const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_namespace, request) => {
     requests.push(request); request.onLine?.("2026-11-04T09:00:34Z INFO biz-a trace-a");
     return { ...ok, captureStatus: "complete", bytesRead: 50, attempts: 1 };
   });
@@ -106,7 +106,7 @@ for (const variant of ["standalone", "composite", "invalid", "explicit", "trace-
       : await logCommand.run(context, options);
     expect(result.status).toBe(CommandStatus.Ok);
     expect(requests).toHaveLength(1);
-    if (variant === "invalid") expect(requests[0]!.since).toBe("6h");
+    if (variant === "invalid") expect(Date.parse(requests[0]!.untilTime!) - Date.parse(requests[0]!.sinceTime!)).toBe(6 * 3600_000);
     else expect(requests[0]).toMatchObject({ sinceTime: variant === "explicit" ? from : "2026-11-04T08:59:30.000Z",
       untilTime: variant === "explicit" ? to : "2026-11-04T09:01:30.000Z" });
     artifacts = result.artifacts;
@@ -123,7 +123,7 @@ for (const variant of ["standalone", "composite", "invalid", "explicit", "trace-
     expect(saved.params.since_time).toBe(requests[0]!.sinceTime);
     expect(saved.params.until_time).toBe(requests[0]!.untilTime);
   } finally {
-    for (const mock of [ensure, exec, version, logs, stdout, stderr]) mock.mockRestore();
+    for (const mock of [ensure, exec, get, logs, stdout, stderr]) mock.mockRestore();
     await context.disposeClients();
     for (const artifact of artifacts) rmSync(dirname(artifact.path), { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });

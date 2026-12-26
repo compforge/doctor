@@ -1,5 +1,6 @@
-import { logPlugin, podDiscoveryExecutor } from "./log-fixture";
-import { expect, test } from "bun:test";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
+import { mockPodGet, logPlugin, podDiscoveryExecutor } from "./log-fixture";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -10,7 +11,6 @@ import { makeLogInspect } from "../src/collect/log/fact/inspect";
 import { makeLogProbe } from "../src/collect/log/probe/service";
 import { buildLogEvidence, detectLogEvidenceGaps } from "../src/collect/log/detector";
 import type { LogCommandContext, LogProbeConfig, LogInspectionFacts } from "../src/collect/log/model";
-import type { KubernetesPodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
 
 test("two biz-id probes share current/previous sources, retain distinct matching and independently deliver raw evidence", async () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-log-probe-shared-"));
@@ -23,23 +23,20 @@ test("two biz-id probes share current/previous sources, retain distinct matching
       lastState: { terminated: { containerID: "container-1" } } }] },
   }] }), "test");
   const reads: string[] = [];
-  const access: KubernetesPodLogAccess = {
-    clientVersion: async () => ({ ...ok, stdout: "kubectl test" }),
-    listServicePods: async () => ({ serviceCapture: ok, podCapture: ok, byService: { api: ["api"] }, pods }),
-    collectPodLogs: async request => {
-      reads.push(request.previous ? "previous" : "current");
-      request.onLine!("[pod/api/app] 2026-09-10T00:00:01Z ERROR trace-a failed");
-      await Bun.sleep(1);
-      request.onLine!('[pod/api/app] 2026-09-10T00:00:01Z   File "worker.py", line 3');
-      request.onLine!("[pod/api/app] 2026-09-10T00:00:02Z INFO trace-b ok");
-      return { ...ok, captureStatus: "complete", bytesRead: 100, attempts: 1 };
-    },
-  };
+  const get = mockPodGet(podDiscoveryExecutor(pods));
+  const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_namespace, request) => {
+    reads.push(request.previous ? "previous" : "current");
+    request.onLine!("2026-09-10T00:00:01Z ERROR trace-a failed");
+    await Bun.sleep(1);
+    request.onLine!('2026-09-10T00:00:01Z   File "worker.py", line 3');
+    request.onLine!("2026-09-10T00:00:02Z INFO trace-b ok");
+    return { ...ok, captureStatus: "complete", bytesRead: 100, attempts: 1 };
+  });
   const makeContext = (id: string): LogCommandContext => {
     const path = join(root, id); mkdirSync(path);
     const config: LogProbeConfig = { bizId: "request", namespace: "test", services: ["api"], traceIds: [id], errorsOnly: false,
-      sinceTime: "2026-09-10T00:00:00Z", outputDir: path };
-    return { command, config, access, bundle: new EvidenceBundle(path), log: () => {} };
+      sinceTime: "2026-09-10T00:00:00Z", untilTime: "2026-09-10T01:00:00Z", outputDir: path };
+    return { command, config, bundle: new EvidenceBundle(path), log: () => {} };
   };
   const a = makeContext("trace-a"), b = makeContext("trace-b");
   try {
@@ -48,7 +45,7 @@ test("two biz-id probes share current/previous sources, retain distinct matching
     expect(facts.servicePods.status).toBe("collected");
     if (facts.servicePods.status !== "collected") throw new Error("expected collected pod identity");
     expect(facts.servicePods.byService.api?.[0]).toMatchObject({
-      current: JSON.stringify(["uid-1", "container-2"]), previous: JSON.stringify(["uid-1", "container-1"]),
+      current: "container-2", previous: "container-1",
     });
     const probe = makeLogProbe(["api"], podDiscoveryExecutor(pods));
     const [one, two] = await Promise.all([probe.run(a, facts, a.config, []), probe.run(b, facts, b.config, [])]);
@@ -69,5 +66,6 @@ test("two biz-id probes share current/previous sources, retain distinct matching
         expect(raw).toContain("trace-a"); expect(raw).toContain("trace-b");
       }
     }
-  } finally { await command.disposeClients(); rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    logs.mockRestore(); get.mockRestore(); await command.disposeClients(); rmSync(root, { recursive: true, force: true }); }
 });

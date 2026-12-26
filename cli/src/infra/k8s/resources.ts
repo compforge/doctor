@@ -2,7 +2,7 @@ import { DoctorError } from "@compforge/doctor-plugin";
 import { kubernetesCommandError } from "@compforge/harness-toolbox/errors";
 import { acquisitionFailure, diagnosticMessage } from "../../command/diagnostic";
 import { clientKey, type ClientManager } from "@compforge/harness-common";
-import { KubernetesClient } from "@compforge/harness-toolbox/kubernetes/client";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { KubectlExecutor, type Executor, type ExecResult, type KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 import type { Resource, ResourceList, ResourceRef, ResourceListQuery, NamespaceResources, ResourceRequestOptions } from "@compforge/harness-toolbox/kubernetes/resources";
 
@@ -13,7 +13,7 @@ export function kubernetesClientSource(kube: KubectlOptions & { namespace: strin
   return {
     clientKey: clientKey("kubernetes", { namespace: kube.namespace, kubeconfig: kube.kubeconfig, context: kube.context, resourceLimits: RESOURCE_LIMITS }),
     createClient: (_clients: Pick<ClientManager, "get">, signal: AbortSignal) =>
-      new KubernetesClient(kube, signal, executor instanceof KubectlExecutor ? undefined : executor, RESOURCE_LIMITS),
+      new KubernetesAccess(kube, signal, executor instanceof KubectlExecutor ? undefined : executor, RESOURCE_LIMITS),
   };
 }
 
@@ -34,7 +34,7 @@ export type KubernetesResourceReader = (query: KubernetesResourceQuery, options?
 /** @spec API evidence describes a resource request, never a fabricated kubectl execution.
  * @rule ResourceRef owns scope: an omitted namespace must not inherit the client default for cluster resources.
  */
-export function resourceReader(client: KubernetesClient, signal: AbortSignal): KubernetesResourceReader {
+export function resourceReader(client: KubernetesAccess, signal: AbortSignal): KubernetesResourceReader {
   return async (query, options) => {
     const requestSignal = options?.signal ? AbortSignal.any([signal, options.signal]) : signal;
     const started = performance.now();

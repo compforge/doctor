@@ -1,3 +1,4 @@
+import { freezeTimeWindow } from "../time-window";
 import { isInteractive } from "../../terminal/policy";
 import { resolveRequestWorkloads, type RequestWorkloads } from "../request-workloads";
 import { factsLogWindows, type DataLogWindows } from "./data-window";
@@ -9,16 +10,13 @@ import { collectLogAssociations } from "./association";
 import { projectDataFacts } from "../data/projection";
 import { detectDataEvidenceGaps } from "../data/detector";
 import { logIdentities, logKeys } from "./correlation";
-import type { KubernetesPodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
 import { CommandStatus, aggregateCommandStatus, commandOutcome, type CommandResult } from "../../command";
 
 import { useLogger } from "../../terminal/log";
 // Log run resolves IDs and captures shared Pod evidence; report renders each item during root finalize.
 // Kubernetes 的 Pod 枚举和日志读取由 Toolkit 提供；本目录只保留业务选择和证据语义。
-import { type PluginDefinition } from "@compforge/doctor-plugin";
-import { ClientNodePodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import { logDataSources, type PluginDefinition } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { KubectlPodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -148,6 +146,7 @@ async function prepareLogBatch(
 
   const executor = createKubernetesExecutor(collect);
   const selectionIds = opts.bizIds.length ? opts.bizIds : [undefined];
+  const includeSources = !!opts.bizIds.length && !opts.pod && !opts.container;
   const scopes: (RequestWorkloads | undefined)[] = [];
   const dynamic = plugin.services.extensions("request.workloads").length > 0;
   for (const id of selectionIds) {
@@ -157,7 +156,7 @@ async function prepareLogBatch(
   let services: string[] | undefined;
   try {
     services = await resolveLogServiceSelection({
-      raw: opts.services,
+      raw: opts.services, includeSources,
       interactive: opts.automaticServices ? false : undefined,
       requestOwners: new Set(scopes.flatMap(scope => [...scope?.owners ?? []])),
       namespace: resolvedNamespace.namespace,
@@ -182,20 +181,28 @@ async function prepareLogBatch(
   const automatic = opts.services === undefined && (opts.automaticServices || !isInteractive());
   const selections = scopes.map(scope => {
     const catalog = scope?.catalog ?? plugin.services;
-    const declarations = Object.fromEntries(services.map(name => [name,
-      scope && (automatic || scope.gaps.length) && !scope.owners.has(name) ? [] : catalog.find(name)!.workloads]));
+    const declarations = Object.fromEntries(services.map(name => {
+      const service = catalog.find(name)!;
+      const excluded = scope && (automatic || scope.gaps.length) && !scope.owners.has(name);
+      return [name, excluded || !service.logs ? [] : service.workloads];
+    }));
     const workloads = Object.fromEntries(Object.entries(declarations).map(([name, targets]) => [name, targets.map(w => w.name)]));
     const summaries = scope && Object.fromEntries(scope.results.map(result => [`${result.service}/${result.provider}`, result.summary]));
-    return { declarations, workloads, summaries, gaps: scope?.gaps.map(gap => gap.reason) ?? [] };
+    const sourceIds = Object.fromEntries(services.map(name => [name,
+      includeSources ? logDataSources(catalog.find(name)).map(source => source.id) : []]));
+    const selectedServices = services.filter(name => workloads[name]?.length || sourceIds[name]?.length);
+    return { declarations, workloads, sourceIds, selectedServices, summaries, gaps: scope?.gaps.map(gap => gap.reason) ?? [] };
   });
   for (const selection of selections) for (const gap of selection.gaps) useLogger("collect:log").warn(gap);
 
   const selected = selections.flatMap(selection => Object.values(selection.declarations).flat())
     .filter(workload => !workload.namespace || workload.namespace === resolvedNamespace.namespace);
+  const hasSources = selections.some(selection => Object.values(selection.sourceIds).some(ids => ids.length));
   if (selected.length) await enforceKubernetesAccess(resolveKubernetesCommandContext(executor, commandContext).access, {
     command: "doctor log",
     needs: [{
-      requirement: "required", rule: { verb: "get", resource: "pods/log" },
+      requirement: hasSources ? "preferred" : "required", rule: { verb: "get", resource: "pods/log" },
+      fallback: "记录 Pod 日志缺口，继续采集其它来源",
       purpose: "读取 current/previous Container 日志",
     }, ...selected.flatMap(workload => {
       const location = workload.location;
@@ -217,10 +224,7 @@ async function prepareLogBatch(
     })],
   });
 
-  const access = new ClientNodePodLogAccess(new KubectlPodLogAccess(executor, resolvedNamespace.namespace), {
-    namespace: resolvedNamespace.namespace, kubeconfig: resolved.kubeconfig, context: collect.kubernetes.context, signal: commandContext.signal,
-  });
-  return { pattern, format, collect, resolved, resolvedNamespace, executor, services, access, selections, scopes };
+  return { pattern, format, collect, resolved, resolvedNamespace, executor, services, selections, scopes };
 }
 
 /**
@@ -248,12 +252,12 @@ export async function runCollectLog(
     };
     return { ...failure, output, summary: logSummary(output) };
   }
-  const { collect, resolvedNamespace, resolved, executor, services, access } = prepared;
+  const { collect, resolvedNamespace, resolved, executor, services } = prepared;
   const stagingRoot = mkdtempSync(join(tmpdir(), "doctor-log-"));
   const staging = join(stagingRoot, defaultLogBatchName(new Date()));
   const summary = commandContext.artifacts.add({ command: "log", path: staging });
   const bundle = new EvidenceBundle(staging);
-  const associationServices = services.filter(name => prepared.selections.some(selection => selection.workloads[name]?.length));
+  const associationServices = services.filter(name => prepared.selections.some(selection => selection.selectedServices.includes(name)));
   const associations = await collectLogAssociations({ ...opts, bizIds: ids, services: associationServices,
     namespace: resolvedNamespace.namespace }, plugin, commandContext, executor, join(staging, "associations"),
     line => useLogger("collect:log").info(line));
@@ -261,7 +265,7 @@ export async function runCollectLog(
   let trace: ResolvedPluginTraceId[] = [];
   let traceFailure: string | undefined;
   // No-ID collection must not resolve business IDs or prepare their database/store dependencies.
-  if (ids.length && prepared.selections.some(selection => Object.values(selection.workloads).some(names => names.length)) && plugin.services.extensions("trace.resolve").length) {
+  if (ids.length && associationServices.length && plugin.services.extensions("trace.resolve").length) {
     const dependencyRuntime = new ServiceDependencyRuntime({
       plugin,
       collect,
@@ -308,7 +312,7 @@ export async function runCollectLog(
   };
   const requests: LogCollectOptions[] = requestIds.flatMap((bizId, index) => {
     const selection = prepared.selections[index]!;
-    const selectedServices = services.filter(name => selection.workloads[name]?.length);
+    const { selectedServices } = selection;
     if (!selectedServices.length) return [];
     const traces = trace.filter(trace => trace.bizId === bizId);
     const associationFacts = bizId === undefined ? undefined : projectDataFacts(associations.facts, bizId);
@@ -322,17 +326,18 @@ export async function runCollectLog(
     const timeWindow = selectLogTimeWindow({ id: bizId, traceIds: traces.map(trace => trace.traceId),
       traceWindows: opts.traceWindows, dataWindows, timePadding: opts.timePadding, profileTimePadding,
       now: new Date(collectionStartedAt), since: opts.since, sinceTime: opts.sinceTime, untilTime: opts.untilTime });
+    const window = freezeTimeWindow({ ...timeWindow, untilTime: timeWindow.untilTime ?? untilTime }, new Date(collectionStartedAt));
     for (const rejection of timeWindow.rejected) useLogger("collect").warn(
       `[collect:log] ${bizId} 忽略窗口 ${rejection.service}/${rejection.queryId}#${rejection.factIndex}：${rejection.reason}`);
-    useLogger("collect").info(`[collect:log] ${bizId ?? "Service 日志"} window source=${timeWindow.source} from=${timeWindow.sinceTime ?? `since:${timeWindow.since}`} to=${timeWindow.untilTime ?? untilTime ?? "current"}`);
+    useLogger("collect").info(`[collect:log] ${bizId ?? "Service 日志"} window source=${timeWindow.source} from=${window.sinceTime} to=${window.untilTime}`);
     for (const window of timeWindow.windows) useLogger("collect").info(
       `[collect:log] ${bizId ?? "Service 日志"} window source=${window.contribution ? `${window.contribution.service}/${window.contribution.queryId}#${window.contribution.factIndex}` : "trace"} from-source=${window.fromSource} to-source=${window.toSource} padding=${window.timePadding} padding-source=${window.paddingSource}`);
     if (timeWindow.fallbackReason) useLogger("collect").info(`[collect:log] ${bizId ?? "Service 日志"} ${timeWindow.fallbackReason}`);
     return [{
       bizId, keys: logKeys({ bizId, keys: traces.map(trace => ({ kind: "trace", identity: { kind: "trace_id", value: trace.traceId },
-        resolution: { service: trace.service, resolvedAs: trace.resolvedAs, sourceId: trace.sourceId } })), identities }), associationFacts, resolutionGaps: [...resolutionGaps, ...selection.gaps], workloads: selection.workloads, namespace: resolvedNamespace.namespace,
+        resolution: { service: trace.service, resolvedAs: trace.resolvedAs, sourceId: trace.sourceId } })), identities }), associationFacts, resolutionGaps: [...resolutionGaps, ...selection.gaps], workloads: selection.workloads, sourceIds: selection.sourceIds, namespace: resolvedNamespace.namespace,
       kubeconfig: resolved.kubeconfig, context: collect.kubernetes.context, services: selectedServices,
-      since: timeWindow.since, sinceTime: timeWindow.sinceTime, untilTime: timeWindow.untilTime ?? untilTime, window: { ...timeWindow, untilTime: timeWindow.untilTime ?? untilTime },
+      sinceTime: window.sinceTime, untilTime: window.untilTime, window,
       errorsOnly: !!opts.errorsOnly, pattern: opts.pattern, pod: opts.pod, container: opts.container,
       outputDir: join(stagingRoot, bizId === undefined ? "service-logs"
         : `biz-${index + 1}-${defaultLogBundleName(bizId, new Date())}`),
@@ -352,17 +357,17 @@ export async function runCollectLog(
   const results = new Map<LogCollectOptions, LogItemResult>();
   for (const [index, group] of groups.entries()) {
     const evidence = groups.length === 1 ? bundle : new EvidenceBundle(join(staging, `discovery-${index + 1}`));
-    const items = await collectLog(group.requests, commandContext, executor, log, evidence, access, opts.itemConcurrency, group.scope?.catalog);
+    const items = await collectLog(group.requests, commandContext, executor, log, evidence, opts.itemConcurrency, group.scope?.catalog);
     group.requests.forEach((request, i) => results.set(request, items[i]!));
   }
   const byId = new Map(requests.map((request, index) => [request.bizId, { request, result: results.get(request)!, artifact: artifacts[index]! }]));
   const items: LogOutput["items"][number][] = [];
   requestIds.forEach((bizId, index) => {
     const selection = prepared.selections[index]!;
-    const empty = !Object.values(selection.workloads).some(names => names.length);
+    const empty = !selection.selectedServices.length;
     if (empty && !commandContext.signal.aborted) {
       items.push({ bizId, status: selection.gaps.length ? CommandStatus.Failed : CommandStatus.Ok, artifacts: [],
-        reason: selection.gaps.length ? selection.gaps.join("；") : "没有与本次输入相关的日志 Workload",
+        reason: selection.gaps.length ? selection.gaps.join("；") : "没有与本次输入相关的日志目标",
         ...(selection.gaps.length ? { missingEvidence: selection.gaps } : {}) });
       return;
     }
@@ -391,14 +396,13 @@ interface LogItemResult {
   resolutionGaps?: readonly string[];
 }
 
-/** Acquires one Pod discovery snapshot; item probes share PodLogClient captures under the root Pod budget. */
+/** Share Pod discovery across the batch. Every source uses the root log budget. */
 export async function collectLog(
   requests: readonly LogCollectOptions[],
   commandContext: CommandContext,
   executor: Executor,
   log: (line: string) => void,
   bundle: EvidenceBundle,
-  access?: KubernetesPodLogAccess,
   concurrency = 2,
   catalog = commandContext.plugin.services,
 ): Promise<LogItemResult[]> {
@@ -409,9 +413,6 @@ export async function collectLog(
   const workloads = Object.fromEntries(services.map(name => [name, [...new Set(requests.flatMap(request =>
     request.services.includes(name) ? request.workloads?.[name] ?? catalog.find(name)!.workloads.map(w => w.name) : []))]]));
   const { environment } = await commandContext.environment(executor);
-  const source = access ?? new ClientNodePodLogAccess(new KubectlPodLogAccess(executor, first.namespace), {
-    namespace: first.namespace, signal: commandContext.signal, kubeconfig: first.kubeconfig, context: environment.context,
-  });
   const contexts: LogCommandContext[] = requests.map(opts => {
     validateLogTimeWindow(opts);
     if (opts.bizId !== undefined && !logKeys(opts).length) throw new Error("按 ID 采集需要非空日志 key");
@@ -422,7 +423,7 @@ export async function collectLog(
         linePattern: buildLogPattern(opts.errorsOnly, opts.pattern,
           serviceLogErrorPatterns(commandContext.plugin.services, opts.services)),
       },
-      access: source, bundle: new EvidenceBundle(opts.outputDir), log
+      bundle: new EvidenceBundle(opts.outputDir), log
     };
   });
   let executions: PromiseSettledResult<{ diagnosis: LogDiagnosis }>[];
@@ -472,7 +473,7 @@ async function writeLogEvidence(ctx: LogCommandContext, diagnosis: LogDiagnosis,
   bundle.writeCollection({
     doctorVersion: DOCTOR_CLI_VERSION,
     kubectlVersion: facts.runtime.status === "collected" ? facts.runtime.kubectlVersion : undefined,
-    target: { mode: config.bizId === undefined ? "service" : "correlated", keys: logKeys(config), resolution_gaps: config.resolutionGaps, workloads: config.workloads, namespace: config.namespace, pod: config.pod, container: config.container, biz_id: config.bizId, services: config.services },
+    target: { mode: config.bizId === undefined ? "service" : "correlated", keys: logKeys(config), resolution_gaps: config.resolutionGaps, workloads: config.workloads, source_ids: config.sourceIds, namespace: config.namespace, pod: config.pod, container: config.container, biz_id: config.bizId, services: config.services },
     inspectionFacts: { ...facts },
     params: { window: config.window, since: config.since, since_time: config.sinceTime, until_time: config.untilTime, errors_only: config.errorsOnly, pattern: config.pattern },
     startedAt, finishedAt: new Date().toISOString(),
@@ -489,14 +490,16 @@ async function writeLogEvidence(ctx: LogCommandContext, diagnosis: LogDiagnosis,
     ...(diagnosis.evidence.facts.servicePods.status === "collected"
       ? Object.values(diagnosis.evidence.facts.servicePods.missing).flat().map(() => "unavailable" as const)
       : ["unavailable" as const]),
-    ...diagnosis.evidence.observations.flatMap(item => item.pods.length
-      ? item.pods.map(pod => pod.captureStatus === "complete" ? "ok" as const : pod.captureStatus === "partial" ? "partial" as const : "unavailable" as const)
-      : ["unavailable" as const]),
+    ...diagnosis.evidence.observations.flatMap(item => {
+      const captures = [...item.pods, ...item.sources ?? []];
+      return captures.length ? captures.map(capture => capture.captureStatus === "complete" ? "ok" as const : capture.captureStatus)
+        : ["unavailable" as const];
+    }),
   ]);
   return {
     status: config.resolutionGaps?.length && collectCommandOutcome(outcome).status === CommandStatus.Ok ? CommandStatus.Partial : collectCommandOutcome(outcome).status,
     // Project the already captured evidence; zero matches cannot stand in for a failed read.
-    ...(facts.runtime.status === "collected" && facts.servicePods.status === "collected" ? { stats: rendered.stats } : {}),
+    stats: rendered.stats,
     missingEvidence: [...new Set([...gapMessages(diagnosis.findings), ...(config.resolutionGaps ?? [])])],
     ...(config.resolutionGaps?.length ? { resolutionGaps: config.resolutionGaps } : {}),
     ...(outcome.evidence !== "complete" ? { reason: "日志证据不完整，详见采集结果与 Findings" } : {})

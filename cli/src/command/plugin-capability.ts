@@ -1,4 +1,4 @@
-import type { PluginDefinition } from "@compforge/doctor-plugin";
+import { connectionDataSources, supportsLogs, type PluginDefinition } from "@compforge/doctor-plugin";
 
 export type PluginCapabilityRequirement = "required" | "preferred";
 
@@ -42,9 +42,9 @@ function capabilityProviders(
 ): readonly string[] {
   if (!plugin) return [];
   if (capability.scope === "extension") return [...new Set(plugin.services.extensions(capability.name).map(item => item.service.name))];
-  return plugin.services.services.filter(service => capability.name === "dataSources" ? Boolean(service.dataSources?.length)
+  return plugin.services.services.filter(service => capability.name === "dataSources" ? connectionDataSources(service).length > 0
     : capability.name === "resources" ? Boolean(service.resources?.length)
-    : capability.name === "cases" ? Boolean(service.cases?.length) : service.logs !== undefined).map(service => service.name);
+    : capability.name === "cases" ? Boolean(service.cases?.length) : supportsLogs(service)).map(service => service.name);
 }
 
 export function evaluatePluginCapabilities(

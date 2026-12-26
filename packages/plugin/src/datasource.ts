@@ -1,3 +1,4 @@
+import { isLogDataSource, type ServiceLogDataSource } from "./log";
 import { isSecretDataSource, type ServiceSecretDataSource } from "./secret";
 import { isFileDataSource, type ServiceFileDataSource } from "./file";
 import type { ServiceCatalog } from "./catalog";
@@ -129,10 +130,18 @@ export type ServiceConnectionDataSource =
   | ServiceS3DataSource
   | ServiceRedisDataSource;
 
-export type ServiceDataSource = ServiceConnectionDataSource | ServiceFileDataSource | ServiceSecretDataSource;
+export type ServiceDataSource = ServiceConnectionDataSource | ServiceFileDataSource | ServiceSecretDataSource | ServiceLogDataSource;
 
 export function connectionDataSources(service: Pick<ServiceDefinition, "dataSources"> | undefined): readonly ServiceConnectionDataSource[] {
-  return (service?.dataSources ?? []).filter((source): source is ServiceConnectionDataSource => !isFileDataSource(source) && !isSecretDataSource(source));
+  return (service?.dataSources ?? []).filter((source): source is ServiceConnectionDataSource => !isFileDataSource(source) && !isSecretDataSource(source) && !isLogDataSource(source));
+}
+
+export function logDataSources(service: Pick<ServiceDefinition, "dataSources"> | undefined): readonly ServiceLogDataSource[] {
+  return (service?.dataSources ?? []).filter(isLogDataSource);
+}
+
+export function supportsLogs(service: ServiceDefinition | undefined): boolean {
+  return service?.logs !== undefined || logDataSources(service).length > 0;
 }
 
 export function fileDataSources(service: Pick<ServiceDefinition, "dataSources"> | undefined): readonly ServiceFileDataSource[] {

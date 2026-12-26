@@ -15,7 +15,7 @@ import { writeOutput } from "../terminal/output";
 //   doctor cpu               → 无 server 直连采集：pod Python CPU 线程栈证据包（collect/）
 //   doctor trace             → 无 server 直连采集：OpenSearch 下载 trace 全量 span（collect/）
 //   doctor store             → 从 Service Pod 提取 Store 配置并诊断 DB/VDB/S3/Redis（collect/）
-//   doctor log               → 按 Service / 时间范围采集 Pod 日志；可选 biz ID 关联 trace（collect/）
+//   doctor log               → 按 Service 与时间窗口采集 Pod 和自定义日志（collect/）
 //   doctor data              → 先扩展业务 ID，再汇集各 Service 声明的数据（collect/）
 //   doctor tenant            → 汇总租户配置与可用模型目录（collect/）
 //   doctor collect           → 集合命令：选择并编排具体 collector，自身不实现具体采集
@@ -216,16 +216,16 @@ function withStoreOptions(cmd: CommandT): CommandT {
 
 function withLogOptions(cmd: CommandT, defaultServices: string): CommandT {
   const defaultDescription = defaultServices || "当前 Plugin 声明的默认 Service";
-  return withBizIdInputs(cmd, "可选业务 ID；提供时解析 trace 或已声明的关联对象，省略时按 Service / 时间范围采集；可重复传入")
-    .addOption(serviceOption(`Kubernetes Service；缺省时交互多选，非交互默认 ${defaultDescription}`))
+  return withBizIdInputs(cmd, "可重复传入业务 ID，关联 trace、对象和服务自定义日志。省略时只采集窗口内的 Pod 日志")
+    .addOption(serviceOption(`Plugin Service，交互时可多选，非交互默认使用${defaultDescription}`))
     .option("-p, --pod <name>", "在所选 Service 中精确匹配 Pod 名")
     .option("-c, --container <name>", "在 Workload 声明范围内精确匹配 application container 名")
-    .option("--since <duration>", "kubectl 日志回看窗口（缺省时优先从 UUIDv7 ID 推导，否则为 6h）")
+    .option("--since <duration>", "日志回看窗口（无自动窗口时按 UUIDv7 或默认 6h 回看）")
     .option("--since-time <timestamp>", "从指定时间开始，优先于 --since")
     .option("--until-time <timestamp>", "日志截止时间（RFC3339，包含边界）；无业务 ID 时默认命令开始时刻，读过终点即停止")
     .option("--time-padding <duration>", "自动日志窗口的前后余量；优先于业务贡献及 profile log.timePadding，默认 10m")
-    .option("--errors-only", "只保留常见错误日志（有业务 ID 时先按 trace 或关联对象过滤）", false)
-    .option("--pattern <regex>", "按正则筛选日志（有业务 ID 时先按 trace 或关联对象过滤）")
+    .option("--errors-only", "只保留常见错误日志（对 Pod 和自定义日志均生效）", false)
+    .option("--pattern <regex>", "按正则筛选日志（对 Pod 和自定义日志均生效）")
     .addOption(deliveryFormatOption(["html", "bundle", "summary"]))
     .option("--profile <name>", "从 ~/.doctor/config.yaml 的该 profile 取 kubeconfig（--kubeconfig 优先）")
     .option("-o, --output <path>", "报告 basename/路径（未指定 format 时生成同名 .html 与 .tar.gz）");
@@ -736,10 +736,11 @@ export function createDoctorProgram(
     await runCommand(dbCommand, opts, domainInput(opts), commandRuntime);
   });
   withLogOptions(
-    catalog.command("log").helpGroup("Collect · 采集与分析:").description("按 Service / 时间范围采集 Pod 日志；可选业务 ID 关联 trace 与对象日志（只读）")
+    catalog.command("log").helpGroup("Collect · 采集与分析:").description("按 Service 和时间范围采集 Pod 日志，带业务 ID 时也采集服务自定义日志（只读）")
       .addHelpText("after", `
 分析思路：
   按 Service 与时间窗口读取日志；有业务 ID 时关联 trace 与对象日志，保留各来源结果。
+  指定 --pod 或 --container 时只采集匹配的 Pod 日志。
   自动采集 current 与可用的 previous（上一次重启前）日志；终止 Pod 也会尝试读取。
 结果解读：
   无匹配日志不证明请求未发生；先检查窗口、目标副本、日志保留范围及读取失败或截断。

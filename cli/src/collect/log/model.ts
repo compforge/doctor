@@ -1,8 +1,7 @@
 import type { WorkloadInstance } from "@compforge/doctor-plugin";
 import type { Diagnosis, Evidence, Fact, ObservationMeta } from "../protocol";
 import type { EvidenceBundle } from "../evidence";
-import type { KubernetesPodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
-import type { PodLogCaptureStatus } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import type { LogCaptureResult, LogRecord } from "@compforge/harness-common";
 import type { CommandContext } from "../../command";
 
 export interface LogCollectOptions {
@@ -21,6 +20,7 @@ export interface LogCollectOptions {
   context?: string;
   services: string[];
   window?: import("./window").LogTimeWindow;
+  sourceIds?: Readonly<Record<string, readonly string[]>>;
   workloads?: Readonly<Record<string, readonly string[]>>;
   since?: string;
   sinceTime?: string;
@@ -36,7 +36,7 @@ export interface LogProbeConfig extends LogCollectOptions {
 
 export interface LogWorkloadTarget {
   instance: WorkloadInstance & { container: string };
-  /** Runtime container identity is optional; without it raw captures are not shared. */
+  /** Raw runtime Container IDs. Missing identities cannot be verified. */
   current?: string;
   previous?: string;
   hasPrevious: boolean;
@@ -63,7 +63,7 @@ export interface PodLogObservation {
   /** 过滤后的逻辑日志事件；堆栈在单个 event 内保留为多行。 */
   events: readonly string[];
   previous?: readonly PreviousContainerLogObservation[];
-  captureStatus: PodLogCaptureStatus;
+  captureStatus: LogCaptureResult["captureStatus"];
 }
 
 export interface LogCaptureStats {
@@ -76,10 +76,20 @@ export interface LogCaptureStats {
   wallMs: number;
 }
 
+export interface SourceLogObservation extends LogCaptureResult {
+  sourceId: string;
+  targetId?: string;
+  owner?: import("./correlation").LogKey;
+  events: readonly LogRecord[];
+  durationMs: number;
+  firstMatchMs?: number;
+}
+
 export interface ServiceLogObservation extends ObservationMeta {
   kind: "service-log";
   service: string;
   pods: readonly PodLogObservation[];
+  sources?: readonly SourceLogObservation[];
   capture?: LogCaptureStats;
 }
 
@@ -93,13 +103,18 @@ export type LogDiagnosisGoal =
   | `log:pod:${string}:${string}`;
 export type LogDiagnosis = Diagnosis<LogEvidence, LogFinding>;
 
-/** raw Pod 日志经 ID 过滤后的结构化投影；TXT 与 HTML renderer 只消费这一份时间线。 */
+/** 各日志来源筛选后的结构化投影；TXT 与 HTML renderer 只消费这一份时间线。 */
 export interface LogTimelineRecord {
   kind: "log" | "collection_error";
   service: string;
-  pod: string;
+  pod?: string;
   container?: string;
-  instance: "current" | "previous";
+  instance: "current" | "previous" | "source";
+  sourceId?: string;
+  targetId?: string;
+  owner?: import("./correlation").LogKey;
+  stream?: string;
+  sourceSequence?: number;
   /** previous 容器的未过滤尾部行（筛选生效时的中断点取证），未经过错误/内容筛选。 */
   unfiltered?: boolean;
   timestamp?: string;
@@ -112,12 +127,12 @@ export interface LogCommandContext {
   command: CommandContext;
   startedAtMs?: number;
   config: LogProbeConfig;
-  access: KubernetesPodLogAccess;
   bundle: EvidenceBundle;
   log: (line: string) => void;
 }
 
 export interface LogRenderStats extends LogCaptureStats {
+  sourceCount?: number;
   podCount: number;
   matchedEventCount: number;
   previousContainerCount: number;

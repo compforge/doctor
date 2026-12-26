@@ -53,10 +53,13 @@ export function writeServiceLogs(dir: string, keys: readonly string[], namespace
     let logs = false;
     // buildLogTimeline puts collection errors before the chronologically ordered log events.
     for await (const entry of readTimeline(dir)) {
+      const origin = entry.instance === "source"
+        ? `source/${entry.sourceId} target/${entry.targetId ?? "?"}${entry.stream ? " stream/" + entry.stream : ""}`
+        : `pod/${entry.pod}`;
       if (entry.kind === "collection_error") {
         if (!errors) yield "===== collection errors =====";
         errors = true;
-        yield `[service/${entry.service} pod/${entry.pod}] ${entry.message}`;
+        yield `[service/${entry.service} ${origin}] ${entry.message}`;
         continue;
       }
       if (!logs) {
@@ -66,9 +69,10 @@ export function writeServiceLogs(dir: string, keys: readonly string[], namespace
       }
       const container = entry.container ? ` container/${entry.container}` : "";
       const previous = entry.instance === "previous" ? " instance/previous" : "";
-      const timestamp = entry.timestamp ? `${entry.timestamp} ` : "";
+      const timestamp = entry.timestamp ? `${entry.timestamp} ` : entry.instance === "source" ? "[无时间戳] " : "";
+      const owner = entry.owner ? `[owner:${entry.owner.identity.kind}=${entry.owner.identity.value}] ` : "";
       const matches = entry.matches?.map(match => `${match.kind}:${match.identity.kind}=${match.identity.value}`).join(", ");
-      yield `[service/${entry.service} pod/${entry.pod}${container}${previous}] ${timestamp}${matches ? "[" + matches + "] " : ""}${entry.message}`;
+      yield `[service/${entry.service} ${origin}${container}${previous}] ${timestamp}${owner}${matches ? "[" + matches + "] " : ""}${entry.message}`;
     }
     if (!logs) {
       if (errors) yield "";

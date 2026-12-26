@@ -231,11 +231,11 @@ test("Plugin Kubernetes access enforces the Core output limit", async () => {
     exec: async (_target, command) => result(command),
   };
   const { ClientManager, clientKey } = await import("@compforge/harness-common");
-  const { KubernetesClient } = await import("@compforge/harness-toolbox/kubernetes/client");
+  const { KubernetesAccess } = await import("@compforge/harness-toolbox/kubernetes/access");
   const clients = new ClientManager();
   const kube = { namespace: "default", kubeconfig: api.kubeconfig, context: "test-context" };
   await clients.get({ clientKey: clientKey("kubernetes", kube),
-    createClient: (_clients, signal) => new KubernetesClient(kube, signal, executor) });
+    createClient: (_clients, signal) => new KubernetesAccess(kube, signal, executor) });
   const context = createPluginContext(executor, kube, {
     clients,
     environment: { name: "cluster-test", kind: "kubernetes", context: "test-context", server: "https://cluster.test/" },

@@ -1,4 +1,4 @@
-import { connectionDataSources, fileDataSources, secretDataSources } from "./datasource";
+import { connectionDataSources, fileDataSources, logDataSources, secretDataSources } from "./datasource";
 import { requireDataIdExtension, type DataIdExtension } from "./extension";
 import type { CapabilityAccess } from "./kubernetes";
 import type { ServiceDefinition } from "./service";
@@ -16,6 +16,7 @@ export interface ServiceDescription extends Pick<ServiceDefinition, "name" | "de
     workloads: Workload[];
     dependencies: { id: string; service: string; dataSource: string }[];
     dataSources: ({ id: string; kind: ServiceDataSourceKind; backend: string; description?: string }
+      | { kind: "log"; id: string; identityKind: string; description?: string }
       | { kind: "secret"; id: string; keys: readonly string[]; description?: string }
       | { kind: "file"; paths: readonly string[]; workload: string; description?: string })[];
     inspect?: Pick<DataIdExtension, "description" | "limitations" | "accepts" | "provides" | "expands" | "dataSource">;
@@ -58,7 +59,7 @@ export function describeService(service: ServiceDefinition): ServiceDescription 
   for (const source of fileDataSources(service)) {
     access.push({ owner: `dataSources.${source.workload}:${source.clientKey}`, requirements: describeAccess(source.access) });
   }
-  for (const source of secretDataSources(service)) {
+  for (const source of [...secretDataSources(service), ...logDataSources(service)]) {
     access.push({ owner: `dataSources.${source.id}`, requirements: describeAccess(source.access) });
   }
   for (const source of service.cases ?? []) {
@@ -93,6 +94,7 @@ export function describeService(service: ServiceDefinition): ServiceDescription 
       })),
       dependencies: (service.dependencies ?? []).map(({ id, service, dataSource }) => ({ id, service, dataSource })),
       dataSources: [...connectionDataSources(service).map(({ id, kind, backend, description }) => ({ id, kind, backend, description })),
+        ...logDataSources(service).map(({ id, identityKind, description }) => ({ kind: "log" as const, id, identityKind, description })),
         ...secretDataSources(service).map(({ id, keys, description }) => ({ kind: "secret" as const, id, keys: [...keys], description })),
         ...fileDataSources(service).map(({ paths, workload, description }) => ({ kind: "file" as const, paths: [...paths], workload, description }))],
       inspect: inspect ? {

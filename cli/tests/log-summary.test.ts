@@ -1,4 +1,4 @@
-import { createServiceCatalog } from "@compforge/doctor-plugin";
+import { logPlugin } from "./log-fixture";
 import { createCollectCommand } from "../src/collect/composite";
 import { expect, spyOn, test } from "bun:test";
 import { readFileSync, rmSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
@@ -100,9 +100,7 @@ test("Log serializes producer association Facts locally without a Data child", a
 for (const captureGap of [undefined, "Pod api-pod 只取得部分 current 日志"]) {
   for (const mode of ["log", "collect"] as const) {
     test(`${mode} partial summary retains counts and separates gaps (capture gap: ${!!captureGap})`, async () => {
-      const context = new CommandContext({}, undefined, { format: "summary", plugin: {
-        id: "fixture", version: "1.0.0", services: createServiceCatalog([]),
-      } });
+      const context = new CommandContext({}, undefined, { format: "summary", plugin: logPlugin() });
       const stdout = spyOn(process.stdout, "write").mockImplementation(() => true);
       const stderr = spyOn(process.stderr, "write").mockImplementation(() => true);
       const captured = captureSerializedDirectory();

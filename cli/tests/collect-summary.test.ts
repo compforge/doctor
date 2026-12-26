@@ -1,4 +1,6 @@
-import { createServiceCatalog } from "@compforge/doctor-plugin";
+import { logPlugin, logService } from "./log-fixture";
+import type { DataPageExtension } from "@compforge/doctor-plugin";
+import { pageCodec } from "../../packages/plugin/tests/page-value-fixture";
 import { expect, spyOn, test } from "bun:test";
 import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -44,11 +46,16 @@ test("collect summary rejects output before running delegates", async () => {
   } finally { await context.disposeClients(); loadPlugin.mockRestore(); }
 });
 
+const items: DataPageExtension = {
+  id: "items", kind: "data.page", access: {}, codec: pageCodec, supportsTenant: true, bizType: "item",
+  description: "Items", run: async () => { throw new Error("unused"); },
+};
+
 for (const format of ["summary", "manifest"] as const) {
   test(`collect ${format} retains child evidence and reports partial failure without rendering`, async () => {
-    const context = new CommandContext({}, undefined, { format, plugin: {
-      id: "fixture", version: "1.0.0", services: createServiceCatalog([]),
-    } });
+    const context = new CommandContext({}, undefined, { format, plugin: logPlugin({
+      ...logService(), extensions: [items],
+    }) });
     const output = { namespace: "test", services: ["api"], items: Array.from({ length: 30 }, (_, i) => ({
       bizId: `request-${i}`, status: CommandStatus.Ok, artifacts: [],
     })) };
@@ -62,7 +69,7 @@ for (const format of ["summary", "manifest"] as const) {
     const render = spyOn(command, "render");
     let directory: string | undefined;
     try {
-      const input = { bizIds: ["request-0"], kinds: ["log", "tenant"] as const };
+      const input = { tenantId: "tenant", bizIds: ["request-0"], kinds: ["log", "tenant"] as const };
       const result = await command.run(context, { ...input, kinds: [...input.kinds] });
       expect(result.status).toBe(CommandStatus.Partial);
       const code = await finalizeResult(context, command, result, { format });

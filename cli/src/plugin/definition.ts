@@ -1,5 +1,5 @@
 import { INSPECT_PROBE_KIND, requireInspectProbeExtension } from "@compforge/doctor-plugin";
-import { connectionDataSources, isFileDataSource, isSecretDataSource } from "@compforge/doctor-plugin";
+import { connectionDataSources, isFileDataSource, isLogDataSource, isSecretDataSource } from "@compforge/doctor-plugin";
 import { vdbTargetProviders } from "../datasource/vdb-extension";
 import { workloadProbeProviders } from "./workload-extensions";
 import {
@@ -161,7 +161,16 @@ function validateService(value: unknown, index: number): ServiceDefinition {
       if (typeof source.createClient !== "function") throw new Error(`${label}.createClient must be a function`);
       record(source.access, `${label}.access`);
     }
-    const connections = named.filter(source => !isSecretDataSource(source));
+    for (const source of named.filter(isLogDataSource)) {
+      const label = `${service.name}.dataSources.${source.id}`;
+      nonEmptyString(source.identityKind, `${label}.identityKind`);
+      nonEmptyString(source.clientKey, `${label}.clientKey`);
+      if (keys.has(source.clientKey)) throw new Error(`${label}: duplicate clientKey`);
+      keys.add(source.clientKey);
+      if (typeof source.createClient !== "function") throw new Error(`${label}.createClient must be a function`);
+      record(source.access, `${label}.access`);
+    }
+    const connections = named.filter(source => !isSecretDataSource(source) && !isLogDataSource(source));
     const dataSources = connections.length ? uniqueIdRecords(connections, `${service.name}.dataSources`) : new Map<string, Record<string, unknown>>();
     for (const [id, store] of dataSources) {
       if (store.description !== undefined) nonEmptyString(store.description, `${service.name}.dataSources.${id}.description`);

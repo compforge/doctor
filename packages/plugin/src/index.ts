@@ -30,3 +30,4 @@ export type { Service, Environment, Component, Repository, Forge, Host, HostEnvi
 export * from "./knowledge";
 export * from "./file";
 export * from "./secret";
+export * from "./log";

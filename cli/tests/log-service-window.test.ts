@@ -1,11 +1,11 @@
 import { allRequestWorkloads } from "@compforge/doctor-plugin";
 import { traceExtension } from "../../packages/plugin/tests/extension-fixture";
 import { captureSerializedDirectory, finalizeResult } from "./report-fixture";
-import { logService, podDiscoveryExecutor } from "./log-fixture";
+import { mockPodGet, logService, podDiscoveryExecutor } from "./log-fixture";
 import { expect, spyOn, test } from "bun:test";
 import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
 import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { ClientNodePodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { parsePods } from "@compforge/harness-toolbox/kubernetes/pod";
 import type { PodLogRequest } from "@compforge/harness-toolbox/kubernetes/pod/log";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -80,21 +80,22 @@ for (const variant of ["defaults", "explicit", "partial", "trace-provider", "unr
     const discovery = podDiscoveryExecutor(pods, () => { discoveries++; });
     const exec = spyOn(KubectlExecutor.prototype, "run").mockImplementation(async args => {
       if (args[0] === "auth") return { ...ok, stdout: "yes\n" };
-      if (args[0] === "config" || args[2] === "pod-1") return discovery.run(args);
+      if (args[0] === "version" || args[0] === "config" || args[2] === "pod-1") return discovery.run(args);
       expect(args).toEqual(["get", "pods", "-l", `app=${variant === "explicit" ? "worker" : "api"}`, "-o", "json"]);
       return discovery.run(args);
     });
-    const version = spyOn(ClientNodePodLogAccess.prototype, "clientVersion").mockResolvedValue(ok);
+    const get = mockPodGet(discovery);
 
     const requests: PodLogRequest[] = [];
-    const logs = spyOn(ClientNodePodLogAccess.prototype, "collectPodLogs").mockImplementation(async request => {
+    const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_namespace, request) => {
       requests.push(request);
       expect(request.limitBytes).toBeGreaterThan(0);
       expect(request.limitBytes).toBeLessThanOrEqual(64 * 1024 * 1024);
       if (variant !== "zero" && variant !== "unavailable") {
-        request.onLine?.("[pod/pod-1/app] 2026-09-16T01:00:01Z INFO unrelated request");
-        request.onLine?.("[pod/pod-1/app] 2026-09-16T01:00:02Z ERROR database failed");
-        request.onLine?.('2026-09-16T01:00:02Z   File "app.py", line 3');
+        const stamp = variant === "explicit" ? "2026-09-16T01:00:01Z" : request.untilTime!;
+        request.onLine?.(`${stamp} INFO unrelated request`);
+        request.onLine?.(`${stamp} ERROR database failed`);
+        request.onLine?.(`${stamp}   File "app.py", line 3`);
       }
       return {
         ...ok, captureStatus: variant === "unavailable" ? "unavailable" : variant === "partial" ? "partial" : "complete", bytesRead: variant === "zero" || variant === "unavailable" ? 0 : 200, attempts: 1,
@@ -162,7 +163,7 @@ for (const variant of ["defaults", "explicit", "partial", "trace-provider", "unr
           expect(request.sinceTime).toBe(input.sinceTime);
           expect(request.untilTime).toBe(input.untilTime);
         } else {
-          expect(request.since).toBe("6h");
+          expect(Date.parse(request.untilTime!) - Date.parse(request.sinceTime!)).toBe(6 * 3600_000);
           expect(Date.parse(request.untilTime!)).toBeGreaterThanOrEqual(started);
           expect(Date.parse(request.untilTime!)).toBeLessThanOrEqual(Date.now());
         }
@@ -203,7 +204,7 @@ for (const variant of ["defaults", "explicit", "partial", "trace-provider", "unr
       stdout.mockRestore(); stderr.mockRestore(); captured.restore();
       if (evidenceDir) rmSync(evidenceDir, { recursive: true, force: true });
       await context.disposeClients();
-      for (const mock of [ensure, exec, version, logs]) mock.mockRestore();
+      for (const mock of [ensure, exec, get, logs]) mock.mockRestore();
       if (outputDir) rmSync(dirname(outputDir), { recursive: true, force: true });
       rmSync(root, { recursive: true, force: true });
     }

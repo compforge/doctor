@@ -1,3 +1,5 @@
+import { spyOn } from "bun:test";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { allRequestWorkloads } from "@compforge/doctor-plugin";
 import { createServiceCatalog, type PluginDefinition, type ServiceDefinition } from "@compforge/doctor-plugin";
 import type { KubernetesPod } from "@compforge/harness-toolbox/kubernetes/pod";
@@ -21,7 +23,7 @@ export function logTarget(pod: string, hasPrevious = false, namespace = "test"):
       platform: "kubernetes", environment: "default", workload: "main",
       namespace, pod, uid: pod + "-uid", container: "app"
     }, hasPrevious,
-    current: JSON.stringify([pod + "-uid", "app-current"]), previous: JSON.stringify([pod + "-uid", "app-previous"])
+    current: "app-current", previous: "app-previous"
   };
 }
 
@@ -41,6 +43,9 @@ export const logIdentityExecutor: Executor = {
 export function podDiscoveryExecutor(pods: readonly KubernetesPod[], onDiscover = () => { }): Executor {
   return {
     run: async args => {
+      if (args[0] === "version") return {
+        ok: true, exitCode: 0, stderr: "", durationMs: 1, timedOut: false, command: args, stdout: "kubectl test",
+      };
       if (args[0] === "config") return {
         ok: true, exitCode: 0, stderr: "", durationMs: 1, timedOut: false, command: args,
         stdout: "test\nhttps://cluster.test"
@@ -64,4 +69,13 @@ export function podDiscoveryExecutor(pods: readonly KubernetesPod[], onDiscover 
     },
     exec: async () => { throw new Error("Discovery must not exec"); },
   };
+}
+
+/** Exercise real PodLogClient boundary checks against the same fixtures used for discovery. */
+export function mockPodGet(executor: Pick<Executor, "run">) {
+  return spyOn(KubernetesAccess.prototype, "get").mockImplementation(async ref => {
+    const result = await executor.run(["get", "pods", ref.name, "-o", "json"]);
+    if (!result.ok) throw new Error(result.stderr);
+    return JSON.parse(result.stdout);
+  });
 }

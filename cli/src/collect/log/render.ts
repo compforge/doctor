@@ -1,3 +1,4 @@
+import { logTimestampNanos } from "@compforge/harness-toolbox/log";
 import { gapMessages } from "../evidence-gaps";
 import { logEvidenceImpact } from "./summary";
 import { logKeys, matchLogKeys } from "./correlation";
@@ -45,6 +46,19 @@ export function buildLogTimeline(
   const timeline: LogTimelineRecord[] = [];
   let sequence = 0;
   for (const observation of observations) {
+    for (const source of observation.sources ?? []) {
+      const { sourceId, targetId, owner } = source;
+      const origin = { service: observation.service, instance: "source" as const, sourceId, targetId, owner };
+      if (source.captureStatus !== "complete") errors.push({
+        ...origin, kind: "collection_error", sequence: sequence++,
+        message: `${source.captureStatus}: ${source.reason ?? "日志覆盖不完整"}`,
+      });
+      for (const record of source.events) timeline.push({
+        ...origin, kind: "log", sequence: sequence++, stream: record.stream, sourceSequence: record.sequence,
+        timestamp: record.timestamp && logTimestampNanos(record.timestamp) !== undefined ? record.timestamp : undefined,
+        message: stripAnsi(record.message),
+      });
+    }
     for (const pod of observation.pods) {
       for (const event of pod.events) {
         if (event.startsWith("[collect-error")) {
@@ -124,7 +138,8 @@ function failureSummary(facts: LogInspectionFacts): string | undefined {
 
 export function formatLogCaptureStats(stats: LogRenderStats, serviceMode = false): string {
   const first = stats.firstMatchMs === undefined ? "未命中" : `${(stats.firstMatchMs / 1000).toFixed(2)} s`;
-  return `候选 ${stats.podCount} Pod，扫描 ${stats.scannedPodCount} Pod，${serviceMode ? "窗口内有日志" : "关联命中"} ${stats.matchedPodCount} Pod；下载 ${(stats.bytesRead / 1024 / 1024).toFixed(2)} MiB；复用 ${stats.reusedCaptureCount ?? 0} 路日志；首次命中 ${first}；采集 wall-clock ${(stats.wallMs / 1000).toFixed(2)} s`;
+  const sources = stats.sourceCount ? `自定义日志采集 ${stats.sourceCount} 路，` : "";
+  return `${sources}候选 ${stats.podCount} Pod，扫描 ${stats.scannedPodCount} Pod，${serviceMode ? "窗口内有日志" : "关联命中"} ${stats.matchedPodCount} Pod；下载 ${(stats.bytesRead / 1024 / 1024).toFixed(2)} MiB；复用 ${stats.reusedCaptureCount ?? 0} 路日志；首次命中 ${first}；采集 wall-clock ${(stats.wallMs / 1000).toFixed(2)} s`;
 }
 
 export function renderLogResult(
@@ -142,6 +157,16 @@ export function renderLogResult(
       if (service.capture.firstMatchMs !== undefined) {
         total.firstMatchMs = Math.min(total.firstMatchMs ?? Infinity, service.capture.firstMatchMs);
       }
+    }
+    for (const source of service.sources ?? []) {
+      total.sourceCount = (total.sourceCount ?? 0) + 1;
+      total.matchedEventCount += source.events.length;
+      total.bytesRead += source.bytesRead;
+      total.wallMs = Math.max(total.wallMs, source.durationMs);
+      if (source.reused) total.reusedCaptureCount = (total.reusedCaptureCount ?? 0) + 1;
+      if (source.firstMatchMs !== undefined) total.firstMatchMs = Math.min(total.firstMatchMs ?? Infinity, source.firstMatchMs);
+      if (source.captureStatus === "partial") total.partialCount++;
+      if (source.captureStatus === "unavailable") total.unavailableCount++;
     }
     total.podCount += service.pods.length;
     total.matchedEventCount += service.pods.reduce(
@@ -175,7 +200,7 @@ export function renderLogResult(
     }
   }
   const failed = failureSummary(facts);
-  if (failed) return { timeline, summary: failed, stats };
+  if (failed && !stats.sourceCount) return { timeline, summary: failed, stats };
 
   const scopeLabel = config.bizId === undefined ? "全部窗口日志" : "输入 key 或已解析对象关联日志（共享对象命中不代表请求归属）";
   const lines = [
@@ -183,12 +208,15 @@ export function renderLogResult(
     "",
     `- namespace: \`${config.namespace}\``,
     `- services: ${config.services.map((service) => `\`${service}\``).join(", ")}`,
-    `- 命中日志事件: ${stats.matchedEventCount}  previous 容器: ${stats.previousContainerCount}  部分采集 pod: ${stats.partialCount}  不可用 pod: ${stats.unavailableCount}`,
+    `- 命中日志事件: ${stats.matchedEventCount}  previous 容器: ${stats.previousContainerCount}  部分采集来源: ${stats.partialCount}  不可用来源: ${stats.unavailableCount}`,
     `- ${formatLogCaptureStats(stats, config.bizId === undefined)}`,
     `- 时间窗口: ${config.sinceTime ? `since-time=${config.sinceTime}` : `since=${config.since}`}${config.untilTime ? ` until-time=${config.untilTime}（含边界）` : ""}`,
     `- 首次命中按${config.bizId === undefined ? "窗口内日志" : " trace 或对象身份 "}统计，早于错误/内容筛选；复用 raw 的读取不重复计入下载量；采集 wall-clock 从日志采集开始计时，包含 Pod 发现和排队。`,
     `- 过滤: ${config.errorsOnly ? "errors-only" : scopeLabel}${config.pattern ? ` + /${config.pattern}/` : ""}`,
   ];
+  for (const item of observations) for (const source of item.sources ?? []) {
+    lines.push(`- ${item.service}/${source.sourceId}/${source.targetId ?? "?"} · ${source.captureStatus} · ${source.events.length} 条`);
+  }
   const captureGaps = gapMessages(diagnosis.findings);
   const resolutionGaps = config.resolutionGaps ?? [];
   lines.push(
@@ -214,9 +242,9 @@ export function renderLogResult(
   lines.push(
     "",
   );
-  if (stats.podCount === 0) {
+  if (stats.podCount === 0 && !stats.sourceCount) {
     lines.push("", "> 未找到目标服务的运行中 pod；请确认 namespace 与 --service。");
-  } else if (stats.matchedPodCount > 0 && stats.matchedEventCount === 0) {
+  } else if (stats.firstMatchMs !== undefined && stats.matchedEventCount === 0) {
     lines.push("", `> 找到${config.bizId === undefined ? "窗口内" : "关联"}日志，但没有日志满足错误/内容筛选条件。`);
   } else if (stats.matchedEventCount === 0) {
     lines.push("", config.bizId === undefined

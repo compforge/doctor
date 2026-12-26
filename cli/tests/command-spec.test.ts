@@ -1,6 +1,8 @@
 import { prepareCommandRequirements } from "../src/command/prepare";
 import { serializeEvidenceResult } from "../src/collect/serialize";
 import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
+import { inspectExtension, traceExtension } from "../../packages/plugin/tests/extension-fixture";
+import { logService } from "./log-fixture";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import { expect, mock, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,6 +20,13 @@ import { composeReports } from "../src/report/model";
 import { readReport } from "./report-fixture";
 
 const plugin: PluginDefinition = { id: "test", version: "1.0.0", services: createServiceCatalog([]) };
+// Exercise delegation, including stopping before Log, with a catalog that admits every selected step.
+const collectPlugin = { ...plugin, services: createServiceCatalog([{
+  ...logService(), extensions: [
+    inspectExtension({ access: {}, accepts: ["biz_id"], provides: ["item"], inspect: async () => [] }),
+    traceExtension({ access: {}, endpoint: { host: "unused", port: 80 }, resolve: async () => undefined }),
+  ],
+}]) };
 const makeContext = () => new CommandContext({}, undefined, { plugin });
 const ok = <T>(output: T): CommandResult<T> => ({ status: CommandStatus.Ok, output, artifacts: [] });
 const executor: Executor = {
@@ -94,7 +103,7 @@ test("commands without Plugin requirements share the selected Plugin before thei
 });
 
 test("missing child capability does not veto independent collectors", async () => {
-  const context = makeContext();
+  const context = new CommandContext({}, undefined, { plugin: collectPlugin });
   const work = mock(async () => ok(undefined));
   const unavailable = defineCommand<CommandInput, void>({
     name: "trace",
@@ -103,7 +112,7 @@ test("missing child capability does not veto independent collectors", async () =
         plugin: {
           command: "trace", needs: [{
             requirement: "required", purpose: "test",
-            capability: { scope: "extension", name: "trace.resolve" }
+            capability: { scope: "extension", name: "trace.range" }
           }]
         },
         environment: { kubernetes: true },
@@ -127,7 +136,7 @@ test("missing child capability does not veto independent collectors", async () =
 
 test("explicit child abort stops its command tree, preserving diagnostics and captured evidence", async () => {
   const errors = mock((_error: unknown, _command: string) => {});
-  const context = new CommandContext({}, undefined, { plugin, onError: errors });
+  const context = new CommandContext({}, undefined, { plugin: collectPlugin, onError: errors });
   const abort = new CommandAbortError("wrong target", { code: "wrong_target" });
   const root = mkdtempSync(join(tmpdir(), "doctor-command-abort-"));
   const path = join(root, "evidence.txt");
@@ -206,7 +215,7 @@ test("parallel and repeated child calls return only their own artifacts and outp
 });
 
 test("cancelled collector stops subsequent calls and preserves completed evidence", async () => {
-  const context = makeContext();
+  const context = new CommandContext({}, undefined, { plugin: collectPlugin });
   const calls: string[] = [];
   const root = mkdtempSync(join(tmpdir(), "doctor-command-cancel-"));
   const path = join(root, "evidence.txt");

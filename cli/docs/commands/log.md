@@ -1,6 +1,7 @@
 # Log 采集
 
-Doctor 从 Plugin Service 的 Workload 声明定位日志实例，再通过共享 Client 读取 Pod 日志；逻辑 Service 名不作为 Kubernetes 资源名。不带业务 ID 时采集时间窗口内的日志，不调用 trace resolver 或准备其业务依赖；带 ID 时始终搜索原始输入 key，并按声明扩展 trace 和对象 key；关联解析失败仍搜索输入，不会降级成无过滤采集。某个 Pod 命中只触发即时反馈，不减少其他 Pod 的覆盖；current 与可用的 previous 容器日志都保留来源。
+`doctor log` 和 `doctor collect --include log` 共享一条采集流程。Core 从 Service 的 Workload 定位 Pod，
+也从 [Service.dataSources](../service.md#日志数据源) 发现 Plugin 声明的日志源。逻辑 Service 名不作为 Kubernetes 资源名。不带业务 ID 时采集时间窗口内的日志，不调用 trace resolver 或准备其业务依赖；带 ID 时始终搜索原始输入 key，并按声明扩展 trace 和对象 key；关联解析失败仍搜索输入，不会降级成无过滤采集。某个 Pod 命中只触发即时反馈，不减少其他 Pod 的覆盖；current 与可用的 previous 容器日志都保留来源。
 
 ```bash
 doctor log                         # 默认 Service / 时间窗口；交互时可选择 Service
@@ -11,6 +12,18 @@ doctor log <biz-id> --since 15m      # 输入 key、trace 与已解析对象关�
 ```
 
 `--service` 和时间起点都可省略：非交互按 `request.workloads` 返回的归属 Service选择日志目标，交互沿用 Service 多选；无 ID 使用默认回看窗口。`--errors-only` 和 `--pattern` 在两种模式下均可用。
+
+## 服务自定义日志源
+
+带业务 ID 时，默认选择同时考虑 `request.workloads` 的归属和声明了日志源的 Service。
+`--service` 限定参与的服务。自定义源按声明的身份类型解析实例，即使该 Service 没有 Workload、
+没有匹配的 Pod 或 Pod 日志采集失败，也可独立返回结果。未取得所需身份、无法定位实例或读取失败
+会报告来源和原因。无业务 ID 或指定 `--pod`、`--container` 时只采集 Pod 日志。
+
+`timeline.jsonl` 中的 `sourceId`、`targetId`、`stream` 和 `sourceSequence` 表示日志源、实例、流和源序号。
+`owner` 记录 Plugin 绑定实例所依据的身份，`matches` 只记录正文中实际出现的 key。即使正文没有 ID，
+也会保留精确实例的日志并应用内容筛选。带时间戳的事件按闭区间过滤。时间未知的事件单独标明，
+排在有时间戳的事件之后，采集状态为 `partial`，无法据此断定事件发生在窗口内。
 
 ## Workload 与采集范围
 
@@ -25,7 +38,7 @@ Service 可以声明多个 Workload，位置可以是 Kubernetes Service、label
 不会静默切换目标。Manifest 的 Inspect Facts 保留 Service → WorkloadInstance 关联和定位缺口，
 包括环境、namespace、Pod UID 与 container；重叠声明保留各自来源，读取计划按实际容器去重。
 
-对有 biz ID 的请求，Core 优先使用 `request.workloads` 返回的完整声明，与同次 Collect 的 Inspect 共用一次解析。空列表表示无需采集，
+对有 biz ID 的请求，Core 优先使用 `request.workloads` 返回的完整声明，与同次 Collect 的 Inspect 共用一次解析。空列表表示无需采集该 Service 的 Pod 日志，
 不会定位对应 Pod 或下载日志；查询失败记录缺口，其它 Service 继续。显式选择未提供此扩展的 Service
 时使用其静态 Workload。批次中的每个业务 ID 独立选择，选择结果与摘要保存在日志归档的 diagnosis.json。
 
@@ -132,8 +145,8 @@ Service 是证据边界，读取计划是调度边界。Observation、Pod 失败
 
 同一根执行内，访问目标、namespace、Pod UID、Container 实例和明确的时间范围相同，才复用原始日志源。
 业务 ID 与内容过滤条件不参与源身份；current / previous、重建 Pod、重启 Container 和不同窗口不会混用。
-相对时间起点或缺失实例身份时独立读取。没有指定终点时，复用首次采集的快照，不代表持续刷新。
-读取前后核对实例身份；发生替换或无法验证时，保留证据及限制，不能归属为已验证实例的日志。
+相对时间在采集前固定为绝对窗口。Pod 读取前后核对 UID 和对应的 current / previous Container ID。
+身份缺失、实例替换或校验失败时，记录缺口并丢弃无法归属的原始内容和匹配结果。
 
 日志源由根 ClientManager 托管，保存有界缓冲与本地 raw 文件。各请求拥有独立游标和匹配器，
 晚加入者先补读已有内容，再跟随新内容，无需等待源读取结束才反馈命中。各自生成完整 raw 副本后，
@@ -146,13 +159,12 @@ Service 是证据边界，读取计划是调度边界。Observation、Pod 失败
 
 采集产物分为三个用途：
 
-- `raw/` 保留逐 Pod / Container 的原始日志，流式落盘，不把完整响应留在内存中。
-- `timeline.jsonl` 保存筛选后的逻辑事件及 Service、Pod、Container、current / previous 来源。
+- `raw/` 保留逐 Pod / Container 的日志文本和自定义源的 JSONL 记录，流式落盘，不把完整响应留在内存中。
+- `timeline.jsonl` 保存筛选后的逻辑事件和来源，区分 current、previous 和自定义源。
 - `service-logs.txt` 与 `report.html` 消费同一份时间线，分别用于文本阅读和交互排查。时间线写完后原子发布，TXT 写入失败时仍可从时间线生成 HTML。
 - 缺少时间线且已有采集错误时，报告展示原始原因、保留的 raw 日志数和解压后的目录。
 
-结束、失败或取消时刷出已取得的完整行。超时、字节预算或取消导致的不完整采集保留已获得内容，
-不能当作完整覆盖。current 与 previous 分开记账，previous 不可用不使 current 读取失败，原因保留在采集记录中。
+已验证的部分日志按 `partial` 保留，`unavailable` 仅保留采集状态和原因。current 与 previous 分开记账，previous 不可用不使 current 读取失败，原因保留在采集记录中。
 异常首行命中后保留常见 Python、JavaScript、Java 和 Go 堆栈续行，组成一个逻辑事件；
 排序、计数和筛选都以事件为粒度，消息内换行仍用于多行展示。raw 与时间线不能互相替代。
 
