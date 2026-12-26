@@ -45,7 +45,7 @@ Document 按来源、相对路径和原文检索。段落和表格行带上各�
 搜索不执行 Markdown 方法，不加载 profile、客户端或 Extension。无匹配或未加载 Plugin 返回空数组，
 空白查询词报错；这是离线文本搜索，后续向量索引可复用相同作用域和引用。
 
-AI 使用 Doctor 或 ascli 时，先通过 `knowledge search` 定位相关知识、`show` 阅读必要正文，
+AI 使用 Doctor 时，先通过 `knowledge search` 定位相关知识、`show` 阅读必要正文，
 再用 `plugin` 确认服务目录、诊断能力与上游关系。需要排查运行问题时，根据知识中的流程执行
 `inspect/collect` 或 `trace/log/data` 等命令取得现场证据，验证判断并继续排查。
 

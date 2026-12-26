@@ -90,7 +90,7 @@ describe("Plugin discovery", () => {
     writeFileSync(config, "profiles:\n  primary: {}\n  secondary: {plugin: example}\n  missing: {plugin: absent}\n");
     const run = async (...args: string[]) => {
       const proc = Bun.spawn([process.execPath, "run", resolve(import.meta.dir, "fixtures/plugin-cli.ts"), ...args], {
-        env: { ...process.env, DOCTOR_CONFIG: config, DOCTOR_HOME: root, DOCTOR_PROFILE: "" }, stdout: "pipe", stderr: "pipe",
+        cwd: root, env: { ...process.env, DOCTOR_CONFIG: config, DOCTOR_HOME: root, DOCTOR_PROFILE: "" }, stdout: "pipe", stderr: "pipe",
       });
       const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
       return { code, stdout, stderr };

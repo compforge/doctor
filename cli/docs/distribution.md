@@ -6,8 +6,7 @@ Doctor 是上游通用诊断 CLI。Distribution 表达一组 CLI 身份、命令
 也可以由发行方内嵌到 CLI。最终交付给用户的可执行命令是这种配置的一个入口，复用同一套 Command、
 环境访问与 Evidence 生命周期。
 
-类比 Debian 和 Ubuntu 都是 Linux 的发行版，`doctor` 和 `ascli` 可以是同一 Doctor Core 的不同发行版：
-共享诊断能力，通过各自的 Distribution 选择入口名称、默认值和 Plugin。
+例如 `doctor` 和 `samplectl` 可以共享 Doctor Core，分别配置入口名称、默认值和 Plugin。
 
 - **Core** 拥有命令与执行契约、通用连接参数、Help 生成和版本报告。
 - **Distribution** 拥有用户看到的 CLI 身份及命令展示策略，可以在构建时内嵌或在启动时从 JSON 加载。
@@ -129,11 +128,8 @@ Help、Plugin 信息与版本展示保持离线，不因传入目标参数而连
 namespace 的默认值仍为 `default`；解析器提供的默认值不覆盖 profile 中的 namespace。
 配置关闭时不选择 profile，只使用显式参数和运行默认值。
 
-本地 Chat 宿主可在 `startDoctor(distribution, { agentCommands: { samplectl: manifest } })`
-中为 Agent 声明额外命令入口。
-宿主为会话生成对应 JSON 和临时 `bin/samplectl`，把目录加入该 Agent 的 PATH。入口复用当前 Doctor
-和精确 Plugin，并传递本次选定的 config、profile 与目标参数。子命令仍按显式参数、profile、
-Distribution 默认值的顺序解析。会话结束后宿主清理临时目录；客户端不需要另装一份 CLI。
+本地 Chat 通过会话内的 `doctor` 入口复用当前程序，按公共参数和 profile 选择 Plugin。
+宿主无需声明额外的命令或提供临时发行配置。详见[Chat 参数继承](../../docs/chat.md)。
 
 ### 发行版本与内嵌组件版本独立
 

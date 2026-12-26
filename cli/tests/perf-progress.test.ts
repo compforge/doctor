@@ -125,7 +125,7 @@ test("CLI SIGINT preserves normal exit and delivers a manual-stop perf bundle", 
   const { join } = await import("node:path");
   const directory = mkdtempSync(join(tmpdir(), "perf-interrupt-"));
   const archive = join(directory, "perf.tar.gz");
-  const child = Bun.spawn([process.execPath, new URL("fixtures/perf-interrupt.ts", import.meta.url).pathname,
+  const child = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures/perf-interrupt.ts"),
     join(directory, "missing-config.yaml"), archive], { stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   let stderr = "", signalled = false;
   const timeout = setTimeout(() => child.kill("SIGKILL"), 15_000);

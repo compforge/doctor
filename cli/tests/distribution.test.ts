@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as execution from "../src/app/command";
 import { createDoctorProgram } from "../src/app/main";
+import { withoutShadowedDefaults } from "../src/app/option-sources";
 import { prepareCommand } from "../src/app/prepare";
 import { resolveCollectKubeconfig } from "../src/infra/k8s/context";
 import { DOCTOR_CLI_VERSION } from "../src/app/version";
@@ -36,15 +37,24 @@ function runDistribution(root: string, args: string[]) {
 }
 
 describe("Doctor distributions", () => {
-  test("Chat receives Host-owned Agent command Distributions", async () => {
+  test("Chat forwards only explicit Doctor options to the shell", async () => {
     const run = spyOn(execution, "runCommand").mockResolvedValue(undefined);
     try {
-      const agentCommands = { samplectl: { name: "samplectl" } };
-      const program = createDoctorProgram({}, { agentCommands });
-      await program.parseAsync(["chat"], { from: "user" });
-      expect(run.mock.calls[0]![2]).toMatchObject({ agentCommands });
+      const program = createDoctorProgram({ optionDefaults: { namespace: "fallback", yes: true } });
+      await program.parseAsync(["--config", "./test.yaml", "--profile", "dev", "chat", "--no-session",
+        "--kubeconfig", "./kube", "--context", "one", "-y"], { from: "user" });
+      expect(run.mock.calls[0]![2]).toMatchObject({
+        doctorArgs: ["--config", resolve("test.yaml"), "--profile", "dev", "--kubeconfig", resolve("kube"), "--context", "one"],
+      });
+      const profile = { readonly: true, namespace: "configured" };
+      expect(withoutShadowedDefaults(run.mock.calls[0]![2], profile)).not.toHaveProperty("namespace");
+      await createDoctorProgram().parseAsync(["chat", "-p", "dev", "-n", "explicit"], { from: "user" });
+      expect(withoutShadowedDefaults(run.mock.calls[1]![2], profile)).toMatchObject({
+        namespace: "explicit", doctorArgs: ["--profile", "dev", "--namespace", "explicit"],
+      });
     } finally { run.mockRestore(); }
   });
+
   test("loads a JSON presentation and resolves the embedded exact Plugin", () => {
     const root = temporaryRoot();
     const file = join(root, "distribution.json");

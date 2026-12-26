@@ -71,7 +71,7 @@ test("server thinking chunks and tool arguments remain visible after completion"
       yield event("thinking.chunk", { content: "checking " });
       yield event("thinking.chunk", { content: "evidence" });
       yield event("tool_call.started", {
-        tool_call_id: "call-1", tool_name: "bash", args: { command: "ascli data example" },
+        tool_call_id: "call-1", tool_name: "bash", args: { command: "doctor data example" },
       });
       yield event("tool_call.completed", {
         tool_call_id: "call-1", tool_name: "bash", status: "completed", content: "done",
@@ -90,6 +90,6 @@ test("server thinking chunks and tool arguments remain visible after completion"
   await session.submit("question");
   expect(session.getModel().blocks.filter((block) => block.type !== "message")).toMatchObject([
     { type: "thought", status: "completed", content: "checking evidence" },
-    { type: "tool", status: "completed", args: { command: "ascli data example" }, result: "done" },
+    { type: "tool", status: "completed", args: { command: "doctor data example" }, result: "done" },
   ]);
 });

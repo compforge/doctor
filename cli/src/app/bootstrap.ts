@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import {
   Agent as LocalAgent,
@@ -36,10 +36,11 @@ import {
   validateProfile,
 } from "./config/config";
 import type { Profile } from "./config/model";
-import { prepareAgentCommands } from "./agent-commands";
-import type { DistributionManifest } from "./distribution";
+import { prepareDoctorCommand } from "./agent-commands";
 import { isRemoteChat, loadState, resolveResumeTarget } from "./config/state";
 import { ChatHistoryStore, historyBlocks, validateSessionFlags, type ChatHistory } from "../chat/history";
+
+export type ChatFlags = CliFlags & { doctorArgs?: readonly string[] };
 
 export interface BootstrapResult {
   agent: AgentSource;
@@ -60,10 +61,9 @@ interface LocalModel {
 }
 
 export async function bootstrap(
-  flags: CliFlags,
+  flags: ChatFlags,
   plugin?: PluginDefinition,
   commandContext?: CommandContext,
-  agentCommands?: Readonly<Record<string, DistributionManifest>>,
 ): Promise<BootstrapResult> {
   const home = homedir();
   const configPath = flags.config ?? process.env.DOCTOR_CONFIG ?? join(home, ".doctor", "config.yaml");
@@ -143,12 +143,7 @@ export async function bootstrap(
     const history = await historyStore.prepare(flags, { profile: profileName, plugin: plugin ? `${plugin.id}@${plugin.version}` : "none" });
     localModel = await resolveLocalModel(flags, profileName, profile, plugin, commandContext);
     const localContext = await prepareLocalAgentContext(profileName, profile, plugin, environment?.context);
-    const commandEnv = prepareAgentCommands(agentCommands ?? {}, plugin, {
-      profileName, configPath: resolve(configPath),
-      kubeconfig: profile.kube?.kubeconfig_path ? expandHome(profile.kube.kubeconfig_path) : undefined,
-      context: environment?.context,
-      namespace: profile.namespace,
-    });
+    const commandEnv = prepareDoctorCommand(flags.doctorArgs);
     try {
       const agent = await LocalAgent.create({
         llm: localModel.llm,
@@ -223,9 +218,9 @@ export function createLocalAgentContext(profileName: string, profile: Profile, c
     `The Doctor host selected the default infrastructure target for this chat (${target}).`,
     "The profile stays fixed for this conversation. Skill scripts can use the injected default "
       + "TARGET_ENV, TARGET_KUBECONFIG, TARGET_KUBE_CONTEXT, TARGET_NAMESPACE, TARGET_READONLY, and TARGET_ACCESS_MODE variables. "
-      + "When using the default target, pass TARGET_KUBECONFIG and TARGET_KUBE_CONTEXT as --kubeconfig and --context when set.",
+      + "Run doctor directly. It inherits explicit chat target flags and resolves profile defaults itself.",
     "Use the selected target when the user has not requested another environment. "
-      + "For another environment in this conversation, pass its explicit target options to each tool command; "
+      + "To use another environment, pass --profile or explicit target options to that doctor command only; "
       + "do not switch the Chat profile. When no kubeconfig is selected, Doctor commands use KUBECONFIG or ~/.kube/config.",
   ].join("\n");
   return { contextPrompt, shellEnv };

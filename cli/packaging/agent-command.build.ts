@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -15,8 +15,26 @@ test("compiled Doctor command re-execs its binary without a Bun virtual entry", 
     const result = Bun.spawnSync({ cmd: [executable], stdout: "pipe", stderr: "pipe" });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(JSON.parse(result.stdout.toString())).toEqual([
-      "--distribution", expect.any(String), "--config", "/tmp/doctor-config.yaml", "version",
+      "--config", "/tmp/doctor-config.yaml", "version",
     ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("Node re-entry preserves an extensionless npm bin symlink", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-node-command-test-"));
+  try {
+    const build = await Bun.build({
+      entrypoints: [resolve(import.meta.dir, "../tests/fixtures/compiled-agent-command.ts")],
+      target: "node", outdir: root, naming: "entry.mjs",
+    });
+    expect(build.success, build.logs.map(String).join("\n")).toBe(true);
+    const link = join(root, "doctor");
+    symlinkSync(join(root, "entry.mjs"), link);
+    const result = Bun.spawnSync({ cmd: ["node", link], stdout: "pipe", stderr: "pipe" });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(JSON.parse(result.stdout.toString())).toEqual(["--config", "/tmp/doctor-config.yaml", "version"]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

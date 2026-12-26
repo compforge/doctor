@@ -4,6 +4,7 @@ import { caseListCommand } from "../case/list-command";
 import { serviceOption } from "./service-option";
 import { isRemoteChat } from "./config/state";
 import { withLogger } from "../terminal/log";
+import { explicitDoctorArgs } from "./agent-commands";
 import { commandOptionsWithSources } from "./option-sources";
 import type { CollectHttpCliOpts } from "../collect/http";
 import type { CollectNetworkCliOpts } from "../collect/network";
@@ -32,7 +33,7 @@ import { writeOutput } from "../terminal/output";
 // CLI 是多能力入口，bare `doctor` 显示本次构建选中的子命令帮助。
 import { Command, CommanderError, Option, type Command as CommandT } from "commander";
 import { CliCommand } from "./cli-command";
-import { embeddedPlugins, extractDistributionArgument, loadDistributionManifest, type Distribution, type DoctorHostOptions } from "./distribution";
+import { embeddedPlugins, extractDistributionArgument, loadDistributionManifest, type Distribution } from "./distribution";
 import { applyCommandDefaults, configureDeliveryHelp, deliveryFormatOption } from "./command-defaults";
 import { DOCTOR_COMMANDS, selectVisibleCommands } from "./command-selection";
 import { formatDistributionVersion, formatDoctorVersion } from "./version";
@@ -403,7 +404,6 @@ async function showVersion(distribution: Distribution, command: Command, sources
  */
 export function createDoctorProgram(
   distribution: Distribution = {},
-  host: DoctorHostOptions = {},
   refs?: readonly string[],
 ): Command {
   const pluginSources = { embedded: embeddedPlugins(distribution), refs };
@@ -466,7 +466,7 @@ export function createDoctorProgram(
     // Local session selection belongs to Chat, not the legacy remote profile resolver.
     const remoteResume = isRemoteChat(flags);
     await runCommand(chatCommand, { ...opts, ...flags, resume: remoteResume ? flags.resume : undefined }, {
-      ...domainInput(flags), agentCommands: host.agentCommands,
+      ...domainInput({ ...opts, ...flags }), doctorArgs: explicitDoctorArgs(command, opts),
     }, commandRuntime);
   });
 
@@ -1002,7 +1002,7 @@ export function createDoctorProgram(
   return program;
 }
 
-export async function main(embedded: Distribution = {}, host: DoctorHostOptions = {}) {
+export async function main(embedded: Distribution = {}) {
   const { path, argv } = extractDistributionArgument(process.argv);
   let distribution = embedded;
   let refs: readonly string[] | undefined;
@@ -1027,7 +1027,7 @@ export async function main(embedded: Distribution = {}, host: DoctorHostOptions 
       distribution = { ...distribution, plugins: [] };
     }
   }
-  const program = createDoctorProgram(distribution, host, refs);
+  const program = createDoctorProgram(distribution, refs);
 
   if (argv.length === 2) {
     program.outputHelp();
@@ -1041,7 +1041,7 @@ export async function main(embedded: Distribution = {}, host: DoctorHostOptions 
   }
 }
 
-export function startDoctor(distribution: Distribution = {}, host: DoctorHostOptions = {}): void {
+export function startDoctor(distribution: Distribution = {}): void {
   const plugin = distribution.plugins?.length === 1 ? distribution.plugins[0] : undefined;
   const pluginIdentity = plugin ? `${plugin.id}@${plugin.version}` : undefined;
   process.once("uncaughtException", (error) => {
@@ -1060,7 +1060,7 @@ export function startDoctor(distribution: Distribution = {}, host: DoctorHostOpt
     });
     process.exit(1);
   });
-  main(distribution, host).catch((err) => {
+  main(distribution).catch((err) => {
     reportError(err, {
       context: "doctor main",
       summary: "fatal",

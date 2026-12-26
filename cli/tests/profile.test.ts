@@ -84,31 +84,17 @@ describe("resolveWorkingProfileName", () => {
     expect(loadConfig(path).default_profile).toBe("dev");
   });
 
-  it("keeps Plugin config opaque while resolving the active profile", () => {
-    const path = makeTmpFile(
-      "config.yaml",
-      [
-        "default_profile: dev",
-        "profiles:",
-        "  dev:",
-        "    readonly: true",
-        "    plugin:",
-        "      config:",
-        "        region: example",
-        "        feature:",
-        "          enabled: true",
-        "",
-      ].join("\n"),
-    );
-
-    expect(resolveWorkingProfile({ config: path })).toMatchObject({
-      name: "dev",
-      profile: {
-        plugin: {
-          config: { region: "example", feature: { enabled: true } },
-        },
-      },
-    });
+  it("resolves the selected Plugin ID and rejects obsolete object-valued selectors", () => {
+    const config = makeTmpFile("config.yaml", [
+      "default_profile: dev",
+      "profiles:",
+      "  dev: {readonly: true, plugin: sample}",
+      "  other: {readonly: true, plugin: reports}",
+    ].join("\n"));
+    expect(resolveWorkingProfile({ config, profile: "dev" }).profile.plugin).toBe("sample");
+    expect(resolveWorkingProfile({ config, profile: "other" }).profile.plugin).toBe("reports");
+    const invalid = makeTmpFile("invalid.yaml", "profiles: {dev: {plugin: {config: {region: example}}}}");
+    expect(() => resolveWorkingProfile({ config: invalid })).toThrow("plugin must be a plugin ID");
   });
 
   it("uses the conversation-bound profile when resuming", () => {

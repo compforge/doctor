@@ -12,22 +12,19 @@ import { runCollectNetwork } from "../collect/network";
 import type { HtmlReportOptions } from "../collect/output/html";
 import { commandOutcome, defineCommand, type CommandInput } from "../command";
 import { commandOptions, type CommandHostOption } from "../command/options";
-import type { CliFlags } from "../protocol";
+import type { ChatFlags } from "./bootstrap";
 import { runDebug } from "../provision/debug";
 import { runDoctorImage } from "../provision/image";
 import { runInstall, validateInstallOptions } from "../provision/install";
 import { runResize, validateResizeOptions } from "../provision/resize";
 import { renderEvidence, writeEvidencePage } from "../report/evidence";
 import { runRepl } from "./repl";
-import type { DistributionManifest } from "./distribution";
 
-export const chatCommand = defineCommand<CommandInput & Omit<CliFlags, CommandHostOption> & {
-  agentCommands?: Readonly<Record<string, DistributionManifest>>;
-}, void>({
+export const chatCommand = defineCommand<CommandInput & Omit<ChatFlags, CommandHostOption>, void>({
   name: "doctor chat",
   prepare: async (_context, input) => input,
   run: async (context, input) => commandOutcome(await runRepl(
-    { ...input, ...commandOptions(context) }, await context.resolvePlugin(), context, input.agentCommands,
+    { ...input, ...commandOptions(context) }, await context.resolvePlugin(), context,
   )),
 });
 

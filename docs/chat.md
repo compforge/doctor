@@ -66,14 +66,15 @@ OpenSearch、DB 等业务访问事实。具体环境名称由 Skill 解析，Cor
 `~/.doctor/config.yaml` 可以缺失；未配置 kubeconfig 时，Doctor 使用 `KUBECONFIG` 或
 `~/.kube/config`，并在访问前验证目标。
 
-本地宿主还可以声明 Agent 可调用的 Distribution。每次会话启动时，宿主将声明写入临时 JSON，
-生成同名命令入口并加入 Agent 执行环境的 PATH；Skill 直接调用该名称即可。入口调用当前 Doctor，
-通过 `--distribution` 加载 JSON，并继承本次已选 profile、配置文件与目标参数。Agent 释放执行环境后，
-宿主清理命令入口。工具调用显式传入的目标参数覆盖入口默认值；远端 Chat 的命令入口由实际运行 Agent 的
-server 宿主准备。
+本地 Chat 为每个会话准备独立的临时 `doctor` 入口，加入 Pi 的 Shell PATH，退出时清理。
+Skill 直接运行 `doctor`，入口复用启动 Chat 的可执行文件或运行时和脚本。仅继承 Chat
+显式指定的 `--config`、`--profile`、`--kubeconfig`、`--context` 和 `--namespace`。
+子命令显式参数优先，其次使用继承参数，再由子命令解析配置文件和默认值。授权选项
+`--yes` 和会话参数不会传入子命令。
 
-Skill 可按需读取 `TARGET_*` 默认访问事实；宿主提供的 CLI 命令入口也继承这些默认值。
-Doctor 不要求 Skill 识别宿主身份。
+例如在 `doctor chat --profile staging` 中执行 `doctor log --profile production`，
+这次查询使用 production 的 Plugin 和目标配置。若 Chat 启动时还显式指定了 namespace，
+该值继续生效，除非子命令也显式选择了 namespace。当前会话的模型和 Skill 保持不变。
 
 ### 本地会话文件
 

@@ -50,7 +50,7 @@ test("shows executed bash command and real model thinking in transcript blocks",
   model.blocks.push({ id: "thought-1", type: "thought", status: "completed", content: "checking evidence" });
   model.blocks.push({
     id: "tool-1", type: "tool", tool_name: "bash", status: "completed",
-    args: { command: "# trace\nascli trace --biz-id example" }, result: "done",
+    args: { command: "# trace\ndoctor trace example" }, result: "done",
   });
 
   const state = projectChatState(model);
@@ -59,9 +59,9 @@ test("shows executed bash command and real model thinking in transcript blocks",
     kind: "thought", title: "Thinking", content: { type: "text", text: "checking evidence" },
   });
   expect(state.timeline.items[1]).toMatchObject({
-    title: "bash · ascli trace --biz-id example",
+    title: "bash · doctor trace example",
     content: [
-      { type: "command", command: "# trace\nascli trace --biz-id example" },
+      { type: "command", command: "# trace\ndoctor trace example" },
       { type: "output", lines: ["done"] },
     ],
   });

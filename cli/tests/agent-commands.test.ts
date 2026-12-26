@@ -1,89 +1,57 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
-import { prepareAgentCommands } from "../src/app/agent-commands";
-import { resolveWorkingProfile } from "../src/app/profile";
+import { delimiter, join, resolve } from "node:path";
+import { prepareDoctorCommand } from "../src/app/agent-commands";
 
-const plugin = { id: "sample", version: "1.0.0", services: createServiceCatalog([]) } satisfies PluginDefinition;
-
-test("local Agent command reuses Doctor, preserves arguments, and cleans its session entry", () => {
-  const root = mkdtempSync(join(tmpdir(), "doctor-agent-command-test-"));
-  const config = join(root, "config.yaml");
+// @case Two chats share one executable and config, with independent profiles and per-command overrides.
+test("doctor on the session PATH uses the active profile and accepts child overrides", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-chat-test-"));
+  const config = join(root, "config 'local'.yaml");
   writeFileSync(config, [
-    "default_profile: other",
+    "default_profile: first",
     "profiles:",
-    "  other:",
-    "    readonly: true",
-    "  chosen:",
-    "    readonly: true",
-    "    namespace: vke-system",
-    "",
+    "  first: {readonly: true, plugin: sample}",
+    "  second: {readonly: true, plugin: alpha}",
   ].join("\n"));
-  const prepared = prepareAgentCommands({ samplectl: {
-    name: "samplectl", version: "4.5.6", plugins: ["sample@1.0.0"], commands: "plugin",
-    optionDefaults: { config: "" },
-  } }, { ...plugin, id: "alpha", version: "0.0.1" }, {
-    profileName: "chosen", configPath: config,
-    kubeconfig: "/path with space/config", namespace: "vke-system",
-  }, [process.execPath, "run", resolve(import.meta.dir, "fixtures/distribution-cli.ts")]);
-  try {
-    const command = join(prepared.shellEnv.PATH!.split(":")[0]!, "samplectl");
-    expect(existsSync(command)).toBe(true);
-    const result = Bun.spawnSync({
-      cmd: [command, "version"],
-      env: { ...process.env, ...prepared.shellEnv },
-      stdout: "pipe", stderr: "pipe",
+  const entry = [process.execPath, "run", resolve(import.meta.dir, "fixtures/distribution-cli.ts")];
+  const first = prepareDoctorCommand(["--config", config], entry);
+  const second = prepareDoctorCommand(["--config", config, "--profile", "second"], entry);
+  const original = process.env.PATH;
+  async function selected(shellEnv: typeof first.shellEnv, flags = "") {
+    const child = Bun.spawn(["/bin/sh", "-c", "doctor plugin -f json " + flags], {
+      cwd: root, env: { ...shellEnv, DOCTOR_HOME: root, HOME: root }, stdout: "pipe", stderr: "pipe",
     });
-    expect(result.exitCode, result.stderr.toString()).toBe(0);
-    expect(result.stdout.toString()).toStartWith("samplectl 4.5.6\n");
-    expect(result.stdout.toString()).toContain("plugin alpha@0.0.1\n");
-    const previous = process.env.DOCTOR_PROFILE;
-    process.env.DOCTOR_PROFILE = prepared.shellEnv.DOCTOR_PROFILE;
-    try {
-      expect(resolveWorkingProfile({ config }).name).toBe("chosen");
-      expect(resolveWorkingProfile({ config, profile: "other" }).name).toBe("other");
-    } finally {
-      if (previous === undefined) delete process.env.DOCTOR_PROFILE;
-      else process.env.DOCTOR_PROFILE = previous;
-    }
+    const [code, stdout, stderr] = await Promise.all([child.exited, child.stdout.text(), child.stderr.text()]);
+    expect(code, stderr).toBe(0);
+    return JSON.parse(stdout).plugins[0].id;
+  }
+  try {
+    expect(await Promise.all([selected(first.shellEnv), selected(second.shellEnv),
+      selected(second.shellEnv, "--profile first")])).toEqual(["sample", "alpha", "sample"]);
+    expect(await selected(second.shellEnv)).toBe("alpha");
+    expect(process.env.PATH).toBe(original);
   } finally {
-    const command = join(prepared.shellEnv.PATH!.split(":")[0]!, "samplectl");
-    prepared.dispose();
-    expect(existsSync(dirname(command))).toBe(false);
+    first.dispose();
+    second.dispose();
     rmSync(root, { recursive: true, force: true });
   }
+  for (const session of [first, second]) expect(existsSync(session.shellEnv.PATH.split(delimiter)[0]!)).toBeFalse();
 });
 
-test("Agent command passes shell-sensitive arguments through unchanged", () => {
+test("the launcher quotes the entry and target without interpreting shell arguments", () => {
   const root = mkdtempSync(join(tmpdir(), "doctor-argv-test-"));
-  const entry = join(root, "args.mjs");
+  const entry = join(root, "doctor 'test'.mjs");
   writeFileSync(entry, "process.stdout.write(JSON.stringify(process.argv.slice(2)))\n");
-  const prepared = prepareAgentCommands({ samplectl: { name: "samplectl", plugins: ["sample@1.0.0"] } }, plugin, {
-    profileName: "chosen", configPath: "/path with 'quote'/config.yaml",
-  }, [process.execPath, entry]);
+  const args = ["--context", "a b", "--namespace", "single'quote", "--kubeconfig", "/tmp/$HOME"];
+  const prepared = prepareDoctorCommand(args, [process.execPath, entry]);
   try {
-    const result = Bun.spawnSync({
-      cmd: [join(prepared.shellEnv.PATH!.split(":")[0]!, "samplectl"), "a b", "single'quote", "$HOME"],
-      stdout: "pipe", stderr: "pipe",
-    });
+    const command = join(prepared.shellEnv.PATH.split(delimiter)[0]!, "doctor");
+    const result = Bun.spawnSync({ cmd: [command, "log", "--namespace", "child", "$HOME"], stdout: "pipe", stderr: "pipe" });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
-    expect(JSON.parse(result.stdout.toString())).toEqual([
-      "--distribution", expect.any(String), "--config", "/path with 'quote'/config.yaml",
-      "a b", "single'quote", "$HOME",
-    ]);
+    expect(JSON.parse(result.stdout.toString())).toEqual([...args, "log", "--namespace", "child", "$HOME"]);
   } finally {
     prepared.dispose();
     rmSync(root, { recursive: true, force: true });
   }
-});
-
-test("Agent command binds the exact Plugin selected for this session", () => {
-  const prepared = prepareAgentCommands({ samplectl: {name: "samplectl", plugins: ["other@1.0.0"]} },
-    plugin, { profileName: "chosen", configPath: "/missing/config" });
-  try {
-    const bin = prepared.shellEnv.PATH!.split(":")[0]!;
-    expect(JSON.parse(readFileSync(join(dirname(bin), "samplectl.json"), "utf8")).plugins).toEqual(["sample@1.0.0"]);
-  } finally { prepared.dispose(); }
 });

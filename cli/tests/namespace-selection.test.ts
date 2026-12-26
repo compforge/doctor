@@ -271,7 +271,7 @@ describe("Namespace 选择", () => {
 });
 
 // Distribution defaults enter the same invocation policy as explicit --yes.
-test("ascli --yes never prompts even with an interactive terminal", async () => {
+test("doctor --yes never prompts even with an interactive terminal", async () => {
   const executor = new NamespaceExecutor(result());
   const selected = await withInteractionOptions({ yes: true }, () => resolvePodNamespace({
     resolved: { namespace: "default", source: "default" }, executor, interactive: true,

@@ -90,7 +90,7 @@ describe("tenant CLI routes", () => {
   ]) test(args.join(" "), async () => {
     const run = spyOn(execution, "runCommand").mockResolvedValue(undefined);
     try {
-      const program = createDoctorProgram({ name: "ascli", commands: "tenant", commandDefaults: { tenant: { format: "summary" } } });
+      const program = createDoctorProgram({ name: "samplectl", commands: "tenant", commandDefaults: { tenant: { format: "summary" } } });
       await program.parseAsync(args, { from: "user" });
       expect(run).toHaveBeenCalledTimes(1);
       expect(run.mock.calls[0]![0].name).toBe(tenantDirectoryCommand.name);
@@ -111,7 +111,7 @@ describe("tenant CLI routes", () => {
 
 
 test("directory help shows its output formats without diagnostic delivery options", () => {
-  const program = createDoctorProgram({ name: "ascli", commands: "tenant", commandDefaults: { tenant: { format: "summary" } } });
+  const program = createDoctorProgram({ name: "samplectl", commands: "tenant", commandDefaults: { tenant: { format: "summary" } } });
   const get = program.commands.find(command => command.name() === "tenant")!.commands.find(command => command.name() === "get")!;
   const help = get.helpInformation();
   expect(help).toContain("--kubeconfig");
