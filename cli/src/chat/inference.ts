@@ -1,5 +1,6 @@
 import type { ModelInference } from "@compforge/doctor-plugin";
-import type { LlmFetch } from "@compforge/doctor-agent";
+
+export type LlmFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /** Adapt Plugin-owned inference routing to Pi's OpenAI-compatible streaming transport. */
 export function createModelInferenceFetch(inference: ModelInference): LlmFetch {

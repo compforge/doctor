@@ -183,8 +183,7 @@ CLI composition root 按当前 profile 和发行默认选择精确 Plugin 版本
 确定的 target 字段始终覆盖 Plugin 返回值，避免 Plugin 在无感知情况下把会话重定向到另一环境。凭据
 只能进入执行环境，不能写进会被模型看到的 `contextPrompt`。
 
-Plugin 是 Doctor Host 的本地状态。CLI 不向远端执行环境隐式上传本地 Skill 或 Plugin；会话级上传属于
-独立协议和授权能力，不隐含在 Plugin install 中。
+Doctor Chat 在本地读取当前 Plugin 的 Skill，切换会话时保持 Plugin 版本不变。
 
 ### 升级与回退
 

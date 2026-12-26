@@ -30,10 +30,9 @@ describe("terminal output", () => {
     );
   });
 
-  test("non-chat commands do not bypass the terminal output boundary", () => {
+  test("commands do not bypass the terminal output boundary", () => {
     const sourceRoot = join(import.meta.dir, "..", "src");
     const offenders = typescriptFiles(sourceRoot)
-      .filter((path) => !path.endsWith("/app/repl.tsx"))
       .filter((path) => /process\.(?:stdout|stderr)\.write/.test(readFileSync(path, "utf8")))
       .map((path) => relative(sourceRoot, path));
 

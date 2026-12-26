@@ -1,21 +1,26 @@
-# Chat
+# doctor chat
 
-`doctor chat` 的运行方式与共享 Agent 架构见 [Doctor Chat 与共享 Agent](../../../docs/chat.md)。
+在交互式终端中使用当前 profile 和 Plugin 进行诊断。首次使用前，在 [配置文件](../../config.yaml.example) 中填写 `llm`，或选择一个能提供租户、模型和推理访问的 Plugin。
 
-## 命名
+```sh
+doctor chat --profile staging
+doctor chat --profile staging -c
+doctor chat --profile staging -r
+doctor chat --profile staging --session <id>
+doctor chat --profile staging --no-session
+```
 
-### 理念 / 概念
+| 参数 | 行为 |
+|---|---|
+| 无会话参数 | 创建新的本地会话 |
+| `-c`、`--continue` | 继续当前范围内最近的会话 |
+| `-r`、`--resume` | 从本地历史中选择会话 |
+| `--session <path-or-id>` | 通过 JSONL 路径或完整 ID 打开会话 |
+| `--session-dir <dir>` | 设置本地会话根目录 |
+| `--no-session` | 仅在内存中运行，不能与恢复参数同时使用 |
 
-chat 模块内部处于明确上下文中，使用 `Session`、`Controller` 这类短名。不要把目录语义重复进
-`DoctorChatSession`、`DoctorChatController`；`Session` 在这里唯一表示一段 TUI 运行期的 turn、队列和
-AgentUE model 所有者。
+恢复会话时请使用原来的工作目录、profile 和 Plugin 版本。三个恢复选项互斥。指定配置文件请使用 `--config`，这里的 `-c` 表示继续会话。
 
-跨模块公开时，名字需要让调用方脱离目录仍能理解。确有冲突时由调用方在 import 处起别名，例如
-`import { Agent as LocalAgent } from "@compforge/doctor-agent"`，而不是让内部实现长期背负外部上下文。
+进入后可以用 `/session` 查看当前会话，`/new` 新建，`/resume` 切换，`/compact` 压缩上下文，`/quit` 退出。工具结果会进入模型上下文，持久化会话还会在本地保留诊断记录。
 
-### 关键设计
-
-- `Agent` 是 `packages/agent` 中的共享执行实现；兼容远端协议的实现用 `ServerAgent` 表达数据来源。
-- `Session` 是语义状态和生命周期 owner，不带 `Chat` 前缀。
-- `Controller` 是 chat-tui adapter，只负责 view projection 与 intent 转发。
-- `conversation` 仍表示可持久化的 LLM 记忆，不与进程内 `Session` 混用。
+[运行机制与数据边界](../../../docs/chat.md)

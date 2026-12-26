@@ -34,7 +34,7 @@ describe("build-time command visibility", () => {
     await expect(program.parseAsync(["chat", "--help"], { from: "user" }))
       .rejects.toMatchObject({ code: "commander.helpDisplayed", exitCode: 0 });
     expect(output).toContain("Usage: doctor chat");
-    expect(output).toContain("--server");
+    expect(output).not.toContain("--server");
   });
 
   test("selection preserves nested command registration and parent", () => {

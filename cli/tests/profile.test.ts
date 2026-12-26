@@ -96,13 +96,4 @@ describe("resolveWorkingProfileName", () => {
     const invalid = makeTmpFile("invalid.yaml", "profiles: {dev: {plugin: {config: {region: example}}}}");
     expect(() => resolveWorkingProfile({ config: invalid })).toThrow("plugin must be a plugin ID");
   });
-
-  it("uses the conversation-bound profile when resuming", () => {
-    const statePath = makeTmpFile(
-      "state.yaml",
-      "last_conversation_id: c1\nconversations:\n  c1:\n    profile: prod\n    last_used_at: now\n",
-    );
-
-    expect(resolveWorkingProfileName({ resume: true }, statePath)).toBe("prod");
-  });
 });

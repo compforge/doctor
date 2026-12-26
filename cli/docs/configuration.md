@@ -11,9 +11,8 @@ Kubernetes 连接参数在根命令统一声明，通过 Commander 全局选项�
 CLI adapter 保留 Commander 参数来源，在共享 Command 准备入口消除被 profile 覆盖的默认值；
 Commander 和 Distribution 自动填入的值均属默认层。显式传入的 `false` 或 `0` 也是有效来源，空值是否合法由参数契约决定。
 领域 resolver 仍负责字段校验与来源记录。新增 profile-backed 参数时，应同步更新入口的字段映射。
-Chat 校验、Skill 目标注入和远端 kubeconfig 上传使用本次调用的有效目标，不直接复用原始 profile。
+Chat 校验和 Skill 目标注入使用本次调用的有效目标，不直接复用原始 profile。
 本地 Skill 可读取 `TARGET_KUBE_CONTEXT` 并作为 `--context` 传给 Doctor/kubectl。
-远端 Chat 协议不携带 context，因此显式 `--context` 会报错；可传入已设置 `current-context` 的 kubeconfig。
 
 宿主或 Skill 将业务环境名解析为通用参数后交给 Doctor；Core 负责应用同一优先级与校验规则，
 不解释 AS 等产品的环境名。目标选择与后续访问应使用同一份有效配置，目标展示应能说明实际值及来源，
@@ -41,4 +40,4 @@ Command 的 EnvironmentContext 借用根 ClientManager；Service 绑定、Worklo
 
 - [发行版](distribution.md#目标配置归宿主)：发行默认值与嵌入入口的目标配置。
 - [Command 生命周期](command.md)：准备结果与本轮共享 Context。
-- [Doctor Chat](../../docs/chat.md)：本地及远端会话的宿主边界。
+- [Doctor Chat](../../docs/chat.md)：本地会话与模型访问。

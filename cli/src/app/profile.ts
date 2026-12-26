@@ -14,7 +14,6 @@ import { dirname, join } from "node:path";
 import { parse as parseYaml, parseDocument, stringify as stringifyYaml } from "yaml";
 import { matchListedChoice, printNumberedChoices, promptListedChoice } from "../terminal/selection";
 import { loadConfig, resolveProfile } from "./config/config";
-import { loadState, resolveResumeTarget } from "./config/state";
 import type { Config, Profile } from "./config/model";
 
 export interface ProfileCommandOptions {
@@ -23,28 +22,14 @@ export interface ProfileCommandOptions {
 
 export interface WorkingProfileOptions extends ProfileCommandOptions {
   profile?: string;
-  resume?: string | true;
 }
 
 export function resolveConfigPath(explicit?: string): string {
   return explicit ?? process.env.DOCTOR_CONFIG ?? join(homedir(), ".doctor", "config.yaml");
 }
 
-export function resolveWorkingProfileName(
-  opts: WorkingProfileOptions,
-  statePath = join(homedir(), ".doctor", "state.yaml"),
-): string {
-  if (resolveConfigPath(opts.config) === "") {
-    assertConfigurationOptions(opts);
-    return "";
-  }
-  if (opts.profile && opts.resume !== undefined) {
-    throw new Error("--profile and --resume are mutually exclusive (--resume already implies a profile)");
-  }
-  if (opts.resume !== undefined) {
-    return resolveResumeTarget(loadState(statePath), opts.resume).profile;
-  }
-  return resolveProfile(loadConfig(resolveConfigPath(opts.config)), opts.profile ?? process.env.DOCTOR_PROFILE).name;
+export function resolveWorkingProfileName(opts: WorkingProfileOptions): string {
+  return resolveWorkingProfile(opts).name;
 }
 
 export interface ResolvedWorkingProfile {
@@ -58,24 +43,14 @@ export function resolveWorkingProfile(opts: WorkingProfileOptions): ResolvedWork
   assertConfigurationOptions(opts);
   // An empty entry disables profile lookup, not just the default filename. Keep only runtime defaults.
   if (configPath === "") return { name: "", configPath, profile: { readonly: true } };
-  if (opts.profile && opts.resume !== undefined) {
-    throw new Error("--profile and --resume are mutually exclusive (--resume already implies a profile)");
-  }
-  const requested = opts.resume !== undefined
-    ? resolveResumeTarget(
-        loadState(join(homedir(), ".doctor", "state.yaml")),
-        opts.resume,
-      ).profile
-    : opts.profile ?? process.env.DOCTOR_PROFILE;
   // Loading once makes the validated profile the command's immutable configuration snapshot.
-  return { ...resolveProfile(loadConfig(configPath), requested), configPath };
+  return { ...resolveProfile(loadConfig(configPath), opts.profile ?? process.env.DOCTOR_PROFILE), configPath };
 }
 
-/** @spec Empty config disables all profile selection, including conversation-bound profiles. */
+/** @spec Empty config disables all profile selection. */
 export function assertConfigurationOptions(opts: WorkingProfileOptions): void {
   if (resolveConfigPath(opts.config) !== "") return;
   if (opts.profile !== undefined) throw new Error('--profile cannot be used with --config=""');
-  if (opts.resume !== undefined) throw new Error('--resume cannot be used with --config=""');
 }
 
 function hasPersistedProfiles(raw: string): boolean {
@@ -114,7 +89,6 @@ export function persistDefaultProfile(path: string, name: string): void {
 function profileSummary(name: string, profile: Profile, current: string | undefined): string {
   const details = [profile.readonly ? "readonly" : "read-write"];
   if (profile.namespace) details.push(`namespace=${profile.namespace}`);
-  if (profile.server) details.push(`server=${profile.server}`);
   return `${name === current ? "*" : " "} ${name} (${details.join(", ")})`;
 }
 

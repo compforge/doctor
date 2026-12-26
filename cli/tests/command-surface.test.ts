@@ -368,7 +368,16 @@ describe("command help", () => {
     const result = await runWithPlugin(["chat", "--help"]);
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("Usage: doctor chat [options]");
-    expect(result.stdout).toContain("--server");
+    expect(result.stdout).not.toContain("--server");
+    const removed = await runWithPlugin(["chat", "--server"]);
+    expect(removed.exitCode).not.toBe(0);
+    expect(removed.stderr).toContain("--server");
+  });
+
+  test("chat rejects non-interactive invocations with a usage error", async () => {
+    const result = await runCore(["--yes", "chat"]);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain("仅支持交互式终端");
   });
 
   test("perf is a top-level bounded load command", async () => {

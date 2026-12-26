@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Model, ModelInference } from "@compforge/doctor-plugin";
 
-import { selectChatModel } from "../src/app/bootstrap";
-import { createModelInferenceFetch } from "../src/chat";
+import { selectChatModel } from "../src/chat/provider";
+import { createModelInferenceFetch } from "../src/chat/inference";
 
 test("chat model selection only offers LLM models", async () => {
   const models: Model[] = [{

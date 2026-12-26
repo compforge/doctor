@@ -1,5 +1,3 @@
-// profile 的 server 字段不再隐式选择远端；远端兼容所需的上传配置仍做校验。
-// - collect 可通过 --profile 取本地 profile 的 kubeconfig
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,10 +22,6 @@ describe("validateProfile", () => {
     expect(r.errors).toEqual([]);
   });
 
-  test("配了 server 时仍校验远端兼容所需的 llm", () => {
-    const r = validateProfile({ server: "h:1", readonly: true });
-    expect(r.errors.some((e) => e.includes("llm"))).toBe(true);
-  });
 });
 
 describe("resolveCollectKubeconfig", () => {
@@ -53,7 +47,7 @@ describe("resolveCollectKubeconfig", () => {
     const dir = mkdtempSync(join(tmpdir(), "doctor-local-"));
     const configPath = join(dir, "config.yaml");
     const kubePath = join(dir, "kubeconfig");
-    writeFileSync(configPath, "profiles:\n  remote:\n    server: h:1\n    readonly: true\n", "utf-8");
+    writeFileSync(configPath, "profiles:\n  remote:\n    readonly: true\n", "utf-8");
     writeFileSync(kubePath, "apiVersion: v1\n");
     process.env.KUBECONFIG = kubePath;
     expect(resolveCollectKubeconfig({ config: configPath })).toEqual({ source: "env:KUBECONFIG" });
