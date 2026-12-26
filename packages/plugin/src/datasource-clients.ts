@@ -3,7 +3,7 @@ import { clientKey, withAccessTracer, type Client, type Identity } from "@compfo
 import { PortForwardTransport, type TcpTransport } from "@compforge/harness-toolbox/transport";
 import { serviceIdentity } from "@compforge/harness-toolbox/kubernetes/service";
 import type { PluginClientContext, PluginDataSource } from "./context";
-import { MysqlClient } from "@compforge/harness-toolbox/db/mysql";
+import { MysqlClient, type DatabaseTarget, type MysqlDatabaseOptions } from "@compforge/harness-toolbox/db/mysql";
 import { RedisClient } from "@compforge/harness-toolbox/kv/redis";
 import type { ServiceS3Client, ServiceVdbClient, ServiceRedisClient, ServiceDatabaseTarget } from "./datasource";
 
@@ -80,6 +80,39 @@ export function tcpTransports(context: PluginClientContext): TcpTransport[] {
   ];
 }
 
+class MysqlRoutes extends ManagedTransport {
+  constructor(routes: readonly TcpTransport[], private readonly prefersPodRelay: () => boolean,
+    signal?: AbortSignal) { super(routes, signal); }
+
+  protected override paths() {
+    const routes = super.paths();
+    return this.prefersPodRelay() ? [...routes].reverse() : routes;
+  }
+}
+
+/**
+ * @spec The last successful handshake can reorder initial routes for the same MySQL address in one command.
+ * @rule Always keep both candidates. Driver retry classification and authorization still apply to the selected path.
+ * @see {@link cli/docs/datasource.md}
+ */
+export class PluginMysqlClient<Target extends DatabaseTarget> extends MysqlClient<Target> {
+  constructor(context: PluginClientContext, configuration: Target | (() => Promise<Target>), options: MysqlDatabaseOptions) {
+    const history = context.infra.mysqlRoutes;
+    let endpoint: { host: string; port: number } | undefined;
+    const transport = new MysqlRoutes(tcpTransports(context), () => !!endpoint && !!history?.prefersPodRelay(endpoint), options.signal);
+    super(async () => {
+      const target = typeof configuration === "function" ? await configuration() : configuration;
+      endpoint = { host: target.host, port: target.port };
+      return target;
+    }, transport, { ...options, onRoute: selected => {
+      options.onRoute?.(selected);
+      if (endpoint) history?.record(endpoint, selected.transport);
+      // MysqlDatabase also accepts explicit targets. The hint belongs to the initial configured target.
+      endpoint = undefined;
+    } });
+  }
+}
+
 /** Factory resolution receives root-owned access, never captures a short-lived capability context. */
 export function mysqlDataSource(
   key: string,
@@ -87,6 +120,6 @@ export function mysqlDataSource(
 ): PluginDataSource<MysqlClient<ServiceDatabaseTarget>> {
   return {
     clientKey: key, withAccessTracer,
-    createClient: context => new MysqlClient(() => resolve(context), new ManagedTransport(tcpTransports(context)), { signal: context.signal, connectTimeoutMs: 10_000, queryTimeoutMs: 15_000 }),
+    createClient: context => new PluginMysqlClient(context, () => resolve(context), { signal: context.signal, connectTimeoutMs: 10_000, queryTimeoutMs: 15_000 }),
   };
 }

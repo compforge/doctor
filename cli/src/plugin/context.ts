@@ -20,6 +20,7 @@ import type {
   KubernetesResourceRef,
   KubernetesResourceListQuery,
   KubernetesResourceList,
+  KubernetesAccessRule,
   PluginContext,
   PluginClientContext,
   ResolvedServiceDataSourceDependency,
@@ -46,6 +47,23 @@ function checkedOutput(label: string, result: ExecResult): string {
   throw new Error(`${label} 失败：${reason}`);
 }
 
+const podRelayAccess: readonly KubernetesAccessRule[] = [
+  { verb: "list", resource: "pods" },
+  { verb: "create", resource: "pods/exec" },
+  { verb: "create", resource: "pods/portforward" },
+];
+
+function declaresAccess(capability: CapabilityWithAccess, rule: KubernetesAccessRule, namespace: string,
+  defaultNamespace: string): boolean {
+  return capability.access.kubernetes?.some(({ rule: declared }) =>
+    declared.verb === rule.verb
+    && declared.resource === rule.resource
+    && (declared.resourceName === undefined || declared.resourceName === rule.resourceName)
+    && (rule.clusterScoped ? declared.clusterScoped === true
+      : !declared.clusterScoped && (namespace === (declared.namespace ?? defaultNamespace) || declared.allNamespaces === true))
+  ) ?? false;
+}
+
 /**
  * @spec Every resource read checks the borrower's declaration before using the shared native transport.
  * @rule API group and namespace remain authorization boundaries even when the underlying pool is shared.
@@ -68,13 +86,7 @@ function createKubernetesAccess(
   const scoped = (namespace: string): KubernetesAccess => {
     const assertDeclared = (verb: string, resource: string, resourceName?: string, clusterScoped = false): void => {
       signal.throwIfAborted();
-      const declared = capability.access.kubernetes?.some((need) => (
-        need.rule.verb === verb
-        && need.rule.resource === resource
-        && (need.rule.resourceName === undefined || need.rule.resourceName === resourceName)
-        && (clusterScoped ? need.rule.clusterScoped === true : !need.rule.clusterScoped && (namespace === (need.rule.namespace ?? defaultNamespace) || need.rule.allNamespaces === true))
-      ));
-      if (!declared) {
+      if (!declaresAccess(capability, { verb, resource, resourceName, clusterScoped }, namespace, defaultNamespace)) {
         throw new Error(`Plugin capability 未声明 Kubernetes access: ${verb} ${resource}${resourceName ? `/${resourceName}` : ""} (namespace=${namespace})`);
       }
     };
@@ -142,9 +154,7 @@ function createKubernetesAccess(
       },
       podRelay: async target => {
         // Check every borrower, including when another Service already started the shared relay.
-        assertDeclared("list", "pods");
-        assertDeclared("create", "pods/exec");
-        assertDeclared("create", "pods/portforward");
+        for (const { verb, resource } of podRelayAccess) assertDeclared(verb, resource);
         return podRelay(namespace, target);
       },
       portForward: async (target) => {
@@ -186,6 +196,30 @@ function clientNamespace(kube: KubectlOptions, options: PluginContextOptions): s
   });
 }
 
+// Source clients with unrelated identities can use the same route without sharing access or credentials.
+const mysqlRelayPreferences = new WeakMap<Pick<ClientManager, "get">, Set<string>>();
+
+/** @spec Remember only a successful handshake and partition hints by root, effective target and address. */
+function mysqlRouteHistory(clients: Pick<ClientManager, "get">, kube: KubectlOptions & { namespace: string },
+  environment: string): NonNullable<PluginClientContext["infra"]["mysqlRoutes"]> {
+  let preferred = mysqlRelayPreferences.get(clients);
+  if (!preferred) {
+    preferred = new Set();
+    mysqlRelayPreferences.set(clients, preferred);
+  }
+  const routes = preferred;
+  const scope = clientKey("mysql-route-scope", { kube, environment });
+  const key = ({ host, port }: { host: string; port: number }) => JSON.stringify([scope, host, port]);
+  return {
+    prefersPodRelay: endpoint => routes.has(key(endpoint)),
+    record: (endpoint, transport) => {
+      const id = key(endpoint);
+      if (transport === "pod-relay") routes.add(id);
+      else routes.delete(id);
+    },
+  };
+}
+
 export function createPluginContext(
   executor: Executor | undefined,
   kube: KubectlOptions & { namespace: string },
@@ -201,6 +235,10 @@ export function createPluginContext(
   const local = root ? undefined : new ClientManager(parentSignal);
   const clients = root ?? local!;
   const namespace = clientNamespace(kube, options);
+  // A route learned by another Service must not change which access an undeclared borrower attempts first.
+  const mysqlRoutes = options.environment.kind === "kubernetes"
+    && podRelayAccess.every(rule => declaresAccess(options.capability, rule, kube.namespace, kube.namespace))
+    ? mysqlRouteHistory(clients, kube, options.environment.name) : undefined;
   const clusterSource = kubernetesClientSource(kube, executor);
   const cluster = () => {
     if (options.environment.kind !== "kubernetes" || !executor) throw new Error("This Extension context has no Kubernetes target");
@@ -216,6 +254,7 @@ export function createPluginContext(
     config: options.config ?? {},
     infra: {
       databaseIdentity: options.databaseIdentity,
+      mysqlRoutes,
       kubernetes: createKubernetesAccess(async ns => options.resources
         ? capturedResourceAccess(options.resources, ns) : ns === undefined ? (client ?? await cluster()).clusterResources() : (client ?? await cluster()).inNamespace(ns), ns => ({
         exec: async (target, command, runOptions) => (client ?? await cluster()).exec(ns, target, command, runOptions),

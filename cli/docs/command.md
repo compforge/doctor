@@ -40,6 +40,8 @@ end 的 `took_ms` 表示耗时，`outcome` 表示本次调用的结果。定位�
 `command.invoke`，再沿准备、执行、Inspect、Probe、Plugin 和客户端访问向下查找。
 子调用和并发等待可能重叠，直接累加会重复计时。
 
+- `inspect.selection` 分别记录 Service 选择、Deployment 配置确认和依赖采集确认。交互模式下耗时包含用户输入等待。
+  `kubernetes.access` 记录权限预检的规则数、耗时和结果。
 - `client.reuse` 的 `ready=false` 表示可能正在等同一个客户端初始化。排队时间见 `concurrency.wait`。
 - `transport.acquire` 下每个 `connection.attempt` 记录一次尝试。对照开始时的候选 `route`、
   结束时的 `transport`、`mappingMs` 和 `errorCode`，可分辨直接连接超时后改走其他通道的情况。

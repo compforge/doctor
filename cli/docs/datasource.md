@@ -26,6 +26,11 @@ OpenSearch 的访问装配位于 `datasource/opensearch/access.ts`：显式接�
 原始异常堆栈和清理失败转换为 Collect Evidence。连接失败是主因，清理失败单独保留；失败清理由
 根 Manager 管理时，Finalize 继续报告清理错误。
 
+使用 `PluginMysqlClient` 的数据源可以沿用同一命令内、同一 Kubernetes 环境和 namespace 下同一 MySQL
+地址的成功路由。一个客户端经 Pod relay 完成握手和鉴权后，声明了 relay 所需 access 的下一个客户端会先尝试
+该路径。可回退的连接失败仍按既有规则尝试另一条路径，成功直连后恢复初始顺序。每个客户端分别建立连接并鉴权。
+路由偏好在根执行内保存，不跨命令持久化。
+
 S3 Provider 的 health/metrics HTTP 请求通过 Toolbox HttpClient 借用同一 Transport，Provider 只持有可请求的 Client，
 不把逻辑 endpoint 当成本机可直连 URL。Provider 网络探测失败保留为失败证据，不降级成已确认的 generic-s3。
 
