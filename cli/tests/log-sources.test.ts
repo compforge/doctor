@@ -16,7 +16,7 @@ const untilTime = "2026-01-01T01:00:00Z";
 const ok = { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 1, timedOut: false, command: [] };
 
 /** @case A source without a Workload contributes exact-instance logs even if its text lacks literal request IDs. */
-for (const variant of ["standalone", "collect", "partial", "unverified", "missing", "pod-failed", "pod-filter", "no-id", "source-only", "sibling-failed"]) {
+for (const variant of ["standalone", "skipped", "collect", "partial", "unverified", "missing", "pod-failed", "pod-filter", "no-id", "source-only", "sibling-failed"]) {
   test(`service log source: ${variant}`, async () => {
     const root = mkdtempSync(join(tmpdir(), "doctor-log-source-"));
     const kubeconfig = join(root, "kubeconfig");
@@ -36,7 +36,8 @@ for (const variant of ["standalone", "collect", "partial", "unverified", "missin
             expect(query.facts).toHaveLength(1);
             expect(query.identity.kind).toBe("job_id");
             expect(query.signal.aborted).toBeFalse();
-            return [{ id: query.identity.value + "-run", privateField: "private-route" }];
+            return [{ id: query.identity.value + "-run", privateField: "private-route",
+              skipReason: variant === "skipped" ? "worker has no managed process" : undefined }];
           },
           async capture(target, options) {
             targets.push(target.id);
@@ -111,7 +112,7 @@ for (const variant of ["standalone", "collect", "partial", "unverified", "missin
       expect(result.status).toBe(failed ? CommandStatus.Failed
         : variant === "partial" || variant === "pod-failed" || variant === "sibling-failed" ? CommandStatus.Partial : CommandStatus.Ok);
       expect(created).toBe(variant === "missing" ? 0 : 1);
-      expect(targets.sort()).toEqual(variant === "missing" ? [] : ["job-a-run", "job-b-run"]);
+      expect(targets.sort()).toEqual(variant === "missing" || variant === "skipped" ? [] : ["job-a-run", "job-b-run"]);
       for (const item of result.output!.items) {
         const path = item.artifacts[0]!.path;
         const text = readFileSync(join(path, "service-logs.txt"), "utf8");
@@ -125,6 +126,14 @@ for (const variant of ["standalone", "collect", "partial", "unverified", "missin
         expect(text).not.toContain(item.bizId === "a" ? "job-b" : "job-a");
         const manifest = JSON.parse(readFileSync(join(path, "collection.json"), "utf8"));
         const step = manifest.steps.find((step: { title: string }) => step.title.startsWith("api/output"));
+        if (variant === "skipped") {
+          expect(step).toMatchObject({ status: "skipped", reason: "worker has no managed process" });
+          expect(step.raw_file).toBeUndefined();
+          expect(item.stats).toMatchObject({ skippedCount: 1, completeCount: 0, unavailableCount: 0 });
+          expect(item.missingEvidence).toEqual([]);
+          expect(readFileSync(join(path, "timeline.jsonl"), "utf8").trim()).toBe("");
+          continue;
+        }
         if (failed) {
           expect(step.raw_file).toBeUndefined();
           expect(text).not.toContain("worker stopped");

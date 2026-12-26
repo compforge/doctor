@@ -61,6 +61,7 @@ test("delivered Service pages address source records, gaps, shared traces and pi
       writeFileSync(join(path, "spans.jsonl"), '{"traceID":"trace-a"}\n');
     } else {
       save("collection.json", { target: { biz_id: "request-b" }, steps: [
+        { id: "logs-source-worker-1", service: "worker", title: "worker output", status: "skipped", reason: "no managed process" },
         { id: "capture", service: "worker", title: "pod-2/container logs", status: "partial", reason: "time limit", raw_file: "capture.log" },
       ] });
       writeFileSync(join(path, "capture.log"), "captured event\n");
@@ -97,6 +98,8 @@ test("delivered Service pages address source records, gaps, shared traces and pi
     expect(worker).toContain("采集缺口");
     expect(worker).toContain("read timed out");
     expect(worker).toContain("capture.log");
+    expect(worker).toContain("worker output · skipped · no managed process");
+    expect(worker).not.toMatch(/采集缺口.*worker output/);
     const traceLink = (page: string) => page.match(/\[原文\]\(<([^>]+spans\.jsonl)>\)/)?.[1];
     expect(api).toContain("span-api");
     expect(worker).toContain("span-worker");

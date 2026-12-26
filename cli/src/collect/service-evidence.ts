@@ -46,7 +46,7 @@ export function readServiceEvidence(directory: string, path: string, kind: Colle
     const rawKey = step.raw_file ? keysByPath.get(step.raw_file) : undefined;
     add(step.service, rawKey ?? "collection",
       [step.title, step.status, step.reason, step.truncation?.reason].filter(Boolean).join(" · "),
-      Boolean(step.truncation) || !["ok", "unnecessary"].includes(step.status));
+      Boolean(step.truncation) || !(kind === "log" && step.status === "skipped") && !["ok", "unnecessary"].includes(step.status));
   }
 
   if (kind === "data" || kind === "tenant") {

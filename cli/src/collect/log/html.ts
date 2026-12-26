@@ -62,6 +62,7 @@ function buildLogSummary(manifest: CollectionRecord, logCount: number, errorCoun
   const keys = Array.isArray(target.keys)
     ? (target.keys as LogKey[]).map(key => `${key.kind}:${key.identity.kind}=${key.identity.value}${key.service ? ` (${key.service})` : ""}`).join(", ")
     : (Array.isArray(target.trace_ids) ? target.trace_ids.join(", ") : String(target.trace_id ?? ""));
+  const window = params.window as import("./window").LogTimeWindow | undefined;
   const timeWindow = params.since_time
     ? `since-time=${String(params.since_time)}`
     : `since=${String(params.since ?? "")}`;
@@ -74,6 +75,7 @@ function buildLogSummary(manifest: CollectionRecord, logCount: number, errorCoun
       <li>匹配 keys：<code>${escapeHtml(keys)}</code></li>`}
       <li>Services：${escapeHtml(services)}</li>
       <li>时间窗口：<code>${escapeHtml(`${timeWindow}${params.until_time ? ` until-time=${params.until_time}（含边界）` : ""}`)}</code></li>
+      ${window?.source === "trace" ? `<li>仅覆盖本轮完整 Trace 及余量，其他时段未采集。<ol>${(window.ranges ?? []).map(r => `<li>${escapeHtml(r.sinceTime)} 至 ${escapeHtml(r.untilTime)}</li>`).join("")}</ol></li>` : ""}
       <li>日志事件：${logCount} 条；采集失败：${errorCount} 项</li>
     </ul>`;
 }

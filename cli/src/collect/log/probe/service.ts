@@ -22,6 +22,7 @@ interface LogCaptureInput {
   container: string;
   previous?: boolean;
   instance?: string;
+  rangeIndex?: number;
 }
 
 interface LogCaptureResult extends LogCaptureInput {
@@ -50,9 +51,12 @@ async function captureLogPlan(
   const source = new PodLogDataSource(provider, command.limits.logs, command.limits.logBytes);
   const client = () => command.clients.get({
     clientKey: source.clientKey,
-    createClient: (clients, signal) => source.createClient(clients, AbortSignal.any([signal, command.runSignal])),
+    createClient: (clients, signal) => source.createClient(clients, AbortSignal.any([signal, command.logSignal])),
   });
-  return Promise.all(plan.map(async input => {
+  const ranges = config.window?.ranges;
+  const reads = ranges && ranges.length > 1
+    ? plan.flatMap(input => ranges.map((_, rangeIndex) => ({ ...input, rangeIndex }))) : plan;
+  return Promise.all(reads.map(async input => {
     const { service, pod, container, uid, previous } = input;
     const label = `${service}/${pod}/${container}${previous ? " previous" : ""}`;
     const startedAfterMs = Date.now() - startedAtMs;
@@ -68,7 +72,8 @@ async function captureLogPlan(
       requireIdentity,
     });
     ctx.log(`[collect] ${label}…`);
-    const capture = await captureRecords(ctx, config, async options => {
+    const range = input.rangeIndex === undefined ? undefined : ranges?.[input.rangeIndex];
+    const capture = await captureRecords(ctx, range ? { ...config, ...range, window: undefined } : config, async options => {
       if (!input.instance) return unavailable(`${label} 缺少 Container ID，无法验证实例`);
       return (await client()).capture({ namespace: config.namespace, pod, container, uid, previous, containerId: input.instance }, options);
     }, record => {
@@ -78,7 +83,7 @@ async function captureLogPlan(
       return line;
     });
     if (capture.reused) ctx.log(`[collect] ${label} 复用本轮 raw 日志，独立筛选`);
-    const verified = capture.captureStatus !== "unavailable";
+    const verified = capture.captureStatus === "complete" || capture.captureStatus === "partial";
     return { ...input, capture, startedAfterMs, firstMatchMs: verified ? firstMatchMs : undefined,
       events: verified ? collector.events : [], unfilteredTail: verified ? collector.drainTail() : [] };
   }));
@@ -87,10 +92,11 @@ async function captureLogPlan(
 function recordPodLog(ctx: LogCommandContext, input: LogCaptureResult): void {
   const { capture } = input;
   const previousSuffix = input.previous ? "-previous" : "";
+  const rangeSuffix = input.rangeIndex === undefined ? "" : `-range-${input.rangeIndex + 1}`;
   const partial = capture.captureStatus === "partial";
   ctx.bundle.addStep({
     service: input.service,
-    id: `logs-${input.service}-${input.pod}-${input.container}${previousSuffix}`,
+    id: `logs-${input.service}-${input.pod}-${input.container}${previousSuffix}${rangeSuffix}`,
     title: input.previous
       ? `${input.pod}/${input.container} 上一次重启前日志`
       : `${input.pod}/${input.container} 日志`,
@@ -179,10 +185,14 @@ export function makeLogProbe(
             bytesRead: serviceCaptures.reduce((sum, item) => sum + item.capture.bytesRead, 0),
             reusedCaptureCount: serviceCaptures.filter(item => item.capture.reused).length,
             matchedPodCount: new Set(matches.map((item) => item.pod)).size,
-            scannedPodCount: new Set(serviceCaptures.filter((item) => item.instance && item.capture.reason !== "total_byte_budget").map((item) => item.pod)).size,
+            scannedPodCount: new Set(serviceCaptures.filter((item) => item.capture.readStarted).map((item) => item.pod)).size,
             firstMatchMs: matches.length ? Math.min(...matches.map((item) => item.firstMatchMs!)) : undefined,
             wallMs: serviceCaptures.reduce((max, item) => Math.max(max, item.startedAfterMs + item.capture.durationMs), 0),
           },
+          requests: serviceCaptures.map(({ pod, container, previous, rangeIndex, capture }) => {
+            const { rawFilePath: _path, ...result } = capture;
+            return { pod, container, previous: !!previous, rangeIndex, ...result };
+          }),
           pods: [...new Set((byService[service] ?? []).map(target => target.instance.pod))].map((pod) => {
             const key = targetKey(service, pod);
             const current = currentByTarget.get(key) ?? [];

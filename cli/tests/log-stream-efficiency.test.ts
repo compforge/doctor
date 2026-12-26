@@ -101,3 +101,43 @@ test("a fast hit is reported while a sibling is blocked; every Pod/current/previ
   } finally {
     logs.mockRestore(); get.mockRestore(); release(); await command.disposeClients(); rmSync(root, { recursive: true, force: true }); }
 });
+
+// @case Neither a long gap between traces nor a rejected container should count as a scanned log.
+test("disjoint ranges reach the Pod API independently and rejected instances do not inflate read counts", async () => {
+  const root = mkdtempSync(join(tmpdir(), "doctor-log-ranges-"));
+  const command = new CommandContext({});
+  const get = mockPodGet(logIdentityExecutor);
+  const ranges = ["01", "15"].map(hour => ({
+    sinceTime: `2026-09-09T${hour}:00:00Z`, untilTime: `2026-09-09T${hour}:01:00Z`,
+  }));
+  const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_, request) => {
+    request.onLine?.(request.sinceTime + " INFO in range");
+    return { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 1, timedOut: false,
+      command: [], captureStatus: "complete", bytesRead: 8, attempts: 1 };
+  });
+  const facts: LogInspectionFacts = {
+    runtime: collectedFact("log.runtime", "log-target", {}),
+    servicePods: collectedFact("log.service-pods", "log-target", {
+      byService: { api: [logTarget("live"), { ...logTarget("stale"), current: "old" }] }, missing: {},
+    }),
+  };
+  const config: LogProbeConfig = { namespace: "test", services: ["api"], errorsOnly: false, outputDir: root,
+    sinceTime: ranges[0]!.sinceTime, untilTime: ranges[1]!.untilTime,
+    window: { source: "trace", windows: [], rejected: [], ranges } };
+  const bundle = new EvidenceBundle(root);
+  try {
+    const observations = await makeLogProbe(config.services, logIdentityExecutor)
+      .run({ command, config, bundle, log() {} }, facts, config, []);
+    expect(logs.mock.calls.map(([, r]) => ({ sinceTime: r.sinceTime, untilTime: r.untilTime }))).toEqual(ranges);
+    expect(new Set(bundle.getSteps().map(step => step.id)).size).toBe(4);
+    const evidence = buildLogEvidence(observations, facts);
+    const rendered = renderLogResult(config, { evidence, findings: detectLogEvidenceGaps(evidence) });
+    expect(rendered.stats).toMatchObject({ podCount: 2, scannedPodCount: 1, plannedReadCount: 4, startedReadCount: 2,
+      completeCount: 1, unavailableCount: 1, matchedEventCount: 2 });
+    expect(rendered.summary).toContain("窗口 2");
+    expect(observations[0]!.requests?.[0]).toMatchObject({ readStarted: true, queueMs: expect.any(Number),
+      budgetWaitMs: expect.any(Number), readMs: expect.any(Number) });
+  } finally {
+    get.mockRestore(); logs.mockRestore(); await command.disposeClients(); rmSync(root, { recursive: true, force: true });
+  }
+});

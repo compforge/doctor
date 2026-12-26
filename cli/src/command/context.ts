@@ -97,6 +97,11 @@ export class CommandContext {
 
   /** One budget for the entire command tree, independent of the number of child collects. */
   readonly limits: { readonly logs: ConcurrencyPool; readonly logBytes: LogByteBudget };
+  #logSignal?: AbortSignal;
+  /** Start the shared log deadline on first use, after preceding collection phases. */
+  get logSignal(): AbortSignal {
+    return this.#logSignal ??= AbortSignal.any([this.runSignal, AbortSignal.timeout(DEFAULT_LOG_CAPTURE_POLICY.totalTimeoutMs)]);
+  }
   readonly artifacts = new CommandArtifacts();
   readonly #kubernetes = new WeakMap<Executor, KubernetesCommandContext>();
   readonly #decisions = new Map<object, Map<string, Promise<unknown>>>();

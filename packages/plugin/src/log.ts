@@ -7,6 +7,8 @@ import type { ServiceInspectResult } from "./service";
 /** Only this public instance identifier is persisted. Backend fields remain private to the client. */
 export interface ServiceLogTarget {
   readonly id: string;
+  /** Confirmed inapplicable targets need no network read. Missing evidence is an error instead. */
+  readonly skipReason?: string;
 }
 
 export interface ServiceLogQuery {
