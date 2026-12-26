@@ -191,9 +191,12 @@ async function prepareLogBatch(
     const sourceIds = Object.fromEntries(services.map(name => [name,
       includeSources ? logDataSources(catalog.find(name)).map(source => source.id) : []]));
     const selectedServices = services.filter(name => workloads[name]?.length || sourceIds[name]?.length);
-    return { declarations, workloads, sourceIds, selectedServices, summaries, gaps: scope?.gaps.map(gap => gap.reason) ?? [] };
+    const providerRuns = scope && [
+      ...scope.results.map(({ summary: _summary, workloads: _workloads, ...timing }) => ({ ...timing, status: "ok" })),
+      ...scope.gaps.flatMap(({ timing, ...failure }) => timing ? [{ ...timing, ...failure, status: "failed" }] : []),
+    ];
+    return { declarations, workloads, sourceIds, selectedServices, summaries, providerRuns, gaps: scope?.gaps.map(gap => gap.reason) ?? [] };
   });
-  for (const selection of selections) for (const gap of selection.gaps) useLogger("collect:log").warn(gap);
 
   const selected = selections.flatMap(selection => Object.values(selection.declarations).flat())
     .filter(workload => !workload.namespace || workload.namespace === resolvedNamespace.namespace);

@@ -133,15 +133,22 @@ export async function runCollectInspect(
     const provider = `${result.service}/${result.provider}`;
     const step = {
       id: `request-workloads-${provider}`, title: `${provider} 请求 Workload 定位`, risk: "observe" as const, status: "ok" as const,
+      startedAt: result.startedAt, observedAt: result.observedAt, durationMs: result.durationMs,
       output: JSON.stringify({ bizId: opts.bizId, provider, workloads: result.workloads }), ext: "json",
     };
     // An empty association answers this request. A selected target still needs to be read.
     if (services.includes(result.service) && !result.workloads.length && !plugin.services.find(result.service)?.workloads.length) bundle.addResult(step);
     else bundle.addStep(step);
   }
-  for (const [index, failure] of (requestWorkloads?.gaps ?? []).entries()) bundle.addResult({
-    id: `request-workloads-${index + 1}`, title: "请求 Workload 定位", risk: "observe", status: "failed", ...failure,
-  });
+  for (const [index, { timing, ...failure }] of (requestWorkloads?.gaps ?? []).entries()) {
+    const provider = timing ? `${timing.service}/${timing.provider}` : undefined;
+    bundle.addResult({
+      id: `request-workloads-${provider ?? index + 1}`,
+      title: provider ? `${provider} 请求 Workload 定位` : "请求 Workload 定位",
+      service: timing?.service, startedAt: timing?.startedAt, observedAt: timing?.observedAt, durationMs: timing?.durationMs,
+      risk: "observe", status: "failed", ...failure,
+    });
+  }
   const log = (line: string) => useLogger().info(`${line}`);
   let facts: Readonly<Partial<InspectFacts>> | undefined;
   let diagnosis: InspectDiagnosis | undefined;

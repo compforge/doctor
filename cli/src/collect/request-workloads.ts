@@ -9,17 +9,24 @@ import { isDeepStrictEqual } from "node:util";
 import { defineCommandDecision, type CommandContext } from "../command";
 import { createHostPluginContext, openPluginContext } from "../plugin/context";
 import { invokeExtension } from "../plugin/extension";
+import { useLogger } from "../terminal/log";
+
+interface ProviderTiming {
+  service: string;
+  provider: string;
+  startedAt: string;
+  observedAt: string;
+  durationMs: number;
+}
 
 export interface RequestWorkloads {
-  results: readonly {
-    service: string;
-    provider: string;
+  results: readonly (ProviderTiming & {
     summary: Summary;
     workloads: { service: string; name: string }[];
-  }[];
+  })[];
   catalog: ServiceCatalog;
   owners: ReadonlySet<string>;
-  gaps: readonly { reason: string; reasonCode: string; sourceCode?: string | number }[];
+  gaps: readonly { reason: string; reasonCode: string; sourceCode?: string | number; timing?: ProviderTiming }[];
 }
 
 const decision = defineCommandDecision<RequestWorkloads>(REQUEST_WORKLOADS_KIND);
@@ -32,9 +39,24 @@ export function resolveRequestWorkloads(command: CommandContext, catalog: Servic
     const conflicts = new Set<string>();
     const gaps: RequestWorkloads["gaps"][number][] = [];
     const results: RequestWorkloads["results"][number][] = [];
-    for (const { service, extension } of catalog.extensions(REQUEST_WORKLOADS_KIND)) {
+    const providers = catalog.extensions(REQUEST_WORKLOADS_KIND);
+    const log = useLogger("workloads");
+    if (providers.length) log.info(`正在定位请求 Workload · ${bizId} · ${providers.length} 个来源`);
+    for (const { service, extension } of providers) {
       command.signal.throwIfAborted();
       if (!declarations.has(service.name)) declarations.set(service.name, new Map());
+      const label = `${service.name}/${extension.id}`;
+      const startedAt = new Date().toISOString();
+      const start = performance.now();
+      const timing = (): ProviderTiming => ({
+        service: service.name, provider: extension.id, startedAt,
+        observedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - start),
+      });
+      if (extension.access.kubernetes?.length) log.info(`开始定位 ${label}`);
+      else log.debug(`开始定位 ${label}`);
+      // @why Only slow providers get a progress line at the normal log level.
+      const pending = setTimeout(() => log.info(`仍在定位 ${label} · ${Math.round((performance.now() - start) / 1000)}s`), 5000);
+      pending.unref();
       try {
         const provider = requireRequestWorkloadsExtension(extension);
         const options = { service, capability: provider,
@@ -49,10 +71,12 @@ export function resolveRequestWorkloads(command: CommandContext, catalog: Servic
           if (catalog.find(owner)?.name !== owner) throw new DoctorError(`unknown owner '${owner}'`, { code: "invalid_response" });
           return { ...workload, service: owner };
         });
+        const measured = timing();
         results.push({
-          service: service.name, provider: extension.id, summary: result.summary,
+          ...measured, summary: result.summary,
           workloads: targets.map(({ service, name }) => ({ service, name })),
         });
+        log.debug(`定位完成 ${label} · ${measured.durationMs}ms · ${targets.length} 个 Workload`);
         for (const workload of targets) {
           const owner = workload.service;
           const key = JSON.stringify([owner, workload.name]);
@@ -62,7 +86,9 @@ export function resolveRequestWorkloads(command: CommandContext, catalog: Servic
           if (previous && !isDeepStrictEqual(previous, workload)) {
             group.delete(workload.name);
             conflicts.add(key);
-            gaps.push({ reasonCode: "conflict", reason: `${bizId}: conflicting Workload ${owner}/${workload.name}` });
+            const reason = `${bizId}: conflicting Workload ${owner}/${workload.name}`;
+            log.warn(reason);
+            gaps.push({ reasonCode: "conflict", reason });
           } else {
             group.set(workload.name, workload);
           }
@@ -71,9 +97,14 @@ export function resolveRequestWorkloads(command: CommandContext, catalog: Servic
       } catch (error) {
         command.signal.throwIfAborted();
         const failure = acquisitionFailure(error);
-        gaps.push({ ...failure, reason: `${bizId} ${service.name}/${extension.id} ${REQUEST_WORKLOADS_KIND}: ${failure.reason}` });
+        const measured = timing();
+        log.warn(`定位失败 ${label} · ${measured.durationMs}ms · ${failure.reasonCode} · ${failure.reason}`);
+        gaps.push({ ...failure, timing: measured, reason: `${bizId} ${label} ${REQUEST_WORKLOADS_KIND}: ${failure.reason}` });
+      } finally {
+        clearTimeout(pending);
       }
     }
+    if (providers.length) log.info(`请求 Workload 定位结束 · ${results.length}/${providers.length} 个来源完成`);
     return {
       catalog: createServiceCatalog(catalog.services.map(service => declarations.has(service.name)
         ? { ...service, workloads: [...declarations.get(service.name)!.values()] } : service)),

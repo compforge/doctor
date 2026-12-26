@@ -26,6 +26,11 @@
 加载和环境连接前报参数错误。`-y` 不开启可选采集，需显式传 `--deployment-config` 或
 `--dependencies`；对应 `--no-*` 表示明确关闭，即使恢复交互也不再询问该项。
 
+按业务 ID 定位 Workload 时，终端会报告定位开始、慢速来源及失败原因。
+`collection.json` 的 `request-workloads-*` 步骤记录 provider 的起止时间、实际耗时和失败码。
+同一次 Collect 中，Log 复用这些定位结果，并在批次 `diagnosis.json` 的 `workloadSelections[].providerRuns`
+保留原始耗时。
+
 ## Pod 时钟
 
 完整 Inspect（包括 Collect 调用的 Inspect）默认对所选 Service → Workload 下的每个 Pod
