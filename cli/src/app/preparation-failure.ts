@@ -1,3 +1,4 @@
+import { finishExecutionTrace } from "../command/execution-trace";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ export async function deliverPreparationFailure(command: string, reason: string,
   const directory = mkdtempSync(join(tmpdir(), "doctor-result-"));
   const result = await SerializeContext.create(directory, { name: command }, { status: CommandStatus.Failed, reason, artifacts: [] });
   result.writeText("AGENTS.md", renderBundleAgents());
+  finishExecutionTrace("failed", result);
   result.indexReports();
   await deliverSerialized({ directory, options: { format: "manifest", output }, code: 1, reportName: "doctor-failed" });
   return 1;

@@ -1,3 +1,4 @@
+import { traceStep } from "../command/execution-trace";
 import { currentCommandSignal, recordExecutionFailure } from "../command/execution-scope";
 import type {
   ObservationMeta,
@@ -106,7 +107,7 @@ export async function runProbes<Observation extends ObservationMeta, Facts, Conf
     const startedAt = Date.now();
     let probeObservations: readonly Observation[];
     try {
-      probeObservations = await probe.run(ctx, facts, config, progress);
+      probeObservations = await traceStep("collect.probe", { id: probe.id }, () => probe.run(ctx, facts, config, progress), undefined, signal);
     } catch (error) {
       recordExecutionFailure(error, { phase: "probe", target: probe.id, startedAt, kind: signal?.aborted ? "cancelled" : undefined });
       if (signal?.aborted) { interrupted = probe.id; break; }

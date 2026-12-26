@@ -1,3 +1,4 @@
+import { traceStep } from "./execution-trace";
 import { DEFAULT_LOG_CAPTURE_POLICY } from "./log-policy";
 import { ClientManager, EnvironmentContext } from "@compforge/harness-common";
 import { resolveKubernetesEnvironment, type ResolvedKubernetesEnvironment } from "../infra/k8s/environment";
@@ -200,7 +201,7 @@ export class CommandContext {
     scope: CommandScope,
     decide: () => Value | Promise<Value>,
   ): Promise<Value> {
-    return this.#memoize(this.#decisions, type, scope, decide);
+    return this.#memoize(this.#decisions, type, scope, () => traceStep("command.decision", { decision: type.name }, async () => decide()));
   }
 
   /** Same command and declared scope share one completed result, including partial/failed evidence. */

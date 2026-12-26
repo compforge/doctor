@@ -1,3 +1,5 @@
+import { DOCTOR_CLI_VERSION } from "./version";
+import { traceStep, withExecutionTrace } from "../command/execution-trace";
 import type { PluginSources } from "../plugin";
 import { CommandInputError, CommandStatus, recordCommandError, type CommandInput, type CommandResult, type Command } from "../command";
 import { reportError } from "./error-report";
@@ -37,7 +39,8 @@ export async function runCommand<Input extends CommandInput, Output>(
   runtime: CommandRuntime = {},
 ): Promise<void> {
   return withInteractionOptions(opts, () =>
-    withCommandLogger(opts, () => executeCommand(spec, opts, input, runtime), runtime.logLevel ?? "info"));
+    withCommandLogger(opts, () => withExecutionTrace(spec.name, DOCTOR_CLI_VERSION,
+      () => executeCommand(spec, opts, input, runtime)), runtime.logLevel ?? "info"));
 }
 
 async function executeCommand<Input extends CommandInput, Output>(
@@ -45,7 +48,8 @@ async function executeCommand<Input extends CommandInput, Output>(
   runtime: CommandRuntime,
 ): Promise<void> {
   try {
-    const context = prepareCommand(opts, runtime.printProfile ?? true, runtime.plugins);
+    const context = await traceStep("command.context", {}, async () =>
+      prepareCommand(opts, runtime.printProfile ?? true, runtime.plugins));
     input = withoutShadowedDefaults(input, context.profile.value);
     let finalizing = false;
     const interrupt = () => {
@@ -79,11 +83,13 @@ async function executeCommand<Input extends CommandInput, Output>(
 export async function runStandaloneCommand(
   context: string, action: () => Promise<number | void>,
 ): Promise<void> {
-  try {
-    const code = await action();
-    if (typeof code === "number") process.exitCode = code;
-  } catch (error) {
-    reportError(error, { context: recordCommandError(error, context), summary: "fatal" });
-    process.exitCode = error instanceof CommandInputError ? 2 : 1;
-  }
+  return withExecutionTrace(context, DOCTOR_CLI_VERSION, async () => {
+    try {
+      const code = await action();
+      if (typeof code === "number") process.exitCode = code;
+    } catch (error) {
+      reportError(error, { context: recordCommandError(error, context), summary: "fatal" });
+      process.exitCode = error instanceof CommandInputError ? 2 : 1;
+    }
+  }, true);
 }

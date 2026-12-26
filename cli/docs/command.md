@@ -28,6 +28,31 @@ Finalize  根入口释放共享 Client，序列化本地结果，按格式渲染
 此检查针对传入的路径；格式对应的扩展名处理和最终交付检查沿用原有规则。
 交付时自动创建缺失的父目录，新增目录权限为 0700；已有父目录的权限保持不变。
 
+## 命令执行追踪
+
+生成证据目录的命令默认把 Doctor 自身的执行记录写入根目录 `execution.jsonl`，
+由 `manifest.files.executionTrace` 索引。默认归档和 `-f bundle` 会带上这个文件。
+`FLATTRACE_DIR=/path/to/dir` 可以额外保留本地文件，在命令执行中查看进度，也适用于
+`runStandaloneCommand` 入口。设置 `FLATTRACE_LEVEL=0` 可关闭记录。
+
+逐行解析 JSON，使用 `span` 对齐 start 和 end，使用 `parent` 还原嵌套和并发调用。
+end 的 `took_ms` 表示耗时，`outcome` 表示本次调用的结果。定位慢命令时可先找耗时最长的
+`command.invoke`，再沿准备、执行、Inspect、Probe、Plugin 和客户端访问向下查找。
+子调用和并发等待可能重叠，直接累加会重复计时。
+
+- `client.reuse` 的 `ready=false` 表示可能正在等同一个客户端初始化。排队时间见 `concurrency.wait`。
+- `transport.acquire` 下每个 `connection.attempt` 记录一次尝试。对照开始时的候选 `route`、
+  结束时的 `transport`、`mappingMs` 和 `errorCode`，可分辨直接连接超时后改走其他通道的情况。
+  连接等待超过 5 秒时，交互终端在普通日志级别显示一次提示。
+- 根记录在共享客户端释放、序列化和可选渲染完成后结束。文件复制、压缩和最终退出码见
+  `manifest.delivery`。停止等待时仍在进行的工作标为 `unfinished`。
+- 每次执行最多记录 10,000 个 span，超出数量写入 run 结束行的 `data.omitted`。
+  记录包含主机名、进程号、命令与 Service 名称、声明 ID 和计时。参数、客户端键、业务数据和错误正文均省略。
+
+独立打包的 Plugin 有自己的异步上下文。SDK 的数据库、Redis、OpenSearch 和 S3 数据源在获取客户端时
+通过 `PluginDataSource.withAccessTracer` 绑定宿主的 tracer。自定义数据源可以提供同一份
+`@compforge/harness-common` 导出的 `withAccessTracer`。使用此功能需用更新后的 SDK 重新打包 Plugin。
+
 ## 准备扩展点
 
 `defineCommand` 是独立命令和聚合子命令共用的调用入口。每个 CommandSpec 必须提供 prepare 和 run；

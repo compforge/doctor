@@ -1,3 +1,4 @@
+import { traceStep } from "../command/execution-trace";
 import { currentCommandSignal, recordExecutionFailure } from "../command/execution-scope";
 import type { Inspect } from "./inspection";
 import { validateEvidenceSchemaMeta } from "./evidence-identity";
@@ -89,7 +90,7 @@ export async function runInspects<Facts extends object, Ctx = void>(
     log(`[collect] 执行 Inspect：${inspect.id}…`);
     const startedAt = Date.now();
     let produced: Partial<Facts>;
-    try { produced = await inspect.run(ctx, Object.freeze({ ...facts })); }
+    try { produced = await traceStep("collect.inspect", { id: inspect.id }, () => inspect.run(ctx, Object.freeze({ ...facts })), undefined, signal); }
     catch (error) {
       recordExecutionFailure(error, { phase: "inspect", target: inspect.id, startedAt, kind: signal?.aborted ? "cancelled" : undefined });
       throw error;
