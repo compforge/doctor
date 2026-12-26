@@ -1,12 +1,11 @@
-import { DEFAULT_POD_LOG_CAPTURE_POLICY } from "../src/command/log-policy";
+import { DEFAULT_LOG_CAPTURE_POLICY } from "../src/command/log-policy";
 import { expect, test } from "bun:test";
 import { CommandContext, CommandStatus, defineCommand } from "../src/command";
 import { onCommandDispose } from "../src/command/execution-scope";
 import type { CollectInput, CollectOutput } from "../src/collect/composite";
 import { collectOverviewSamples } from "../src/overview/collect";
 import { overviewCollectConcurrency } from "../src/overview/options";
-import { runPodLogCapturePlan } from "@compforge/harness-toolbox/kubernetes/pod/log/capture-plan";
-import type { KubernetesPodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import { LogCaptureSession } from "@compforge/harness-toolbox/log";
 
 const kinds: CollectInput["kinds"] = ["data", "trace", "log"];
 const delay = () => new Promise<void>((resolve) => setTimeout(resolve, 1));
@@ -16,17 +15,6 @@ test("one batch uses eight global log slots regardless of item concurrency", asy
     const context = new CommandContext({}, { name: "test", configPath: "", value: { readonly: true, log: { concurrency: 8 } } });
     let collecting = 0, peakCollect = 0, logging = 0, peakLog = 0, captures = 0;
     const disposed: string[] = [];
-    const access: KubernetesPodLogAccess = {
-      clientVersion: async () => { throw new Error("unused"); },
-      listServicePods: async () => { throw new Error("unused"); },
-      collectPodLogs: async () => {
-        logging++; captures++; peakLog = Math.max(peakLog, logging);
-        await delay();
-        logging--;
-        return { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 1, timedOut: false,
-          command: [], captureStatus: "complete", bytesRead: 1, attempts: 1 };
-      },
-    };
     const command = defineCommand<CollectInput, CollectOutput>({
       name: "test collect",
       prepare: async (_context, input) => input, run: async (ctx, input) => {
@@ -34,15 +22,22 @@ test("one batch uses eight global log slots regardless of item concurrency", asy
         collecting++; peakCollect = Math.max(peakCollect, collecting);
         ctx.artifacts.add({ command: "log", path: `/tmp/${id}` });
         onCommandDispose(() => { disposed.push(id); collecting--; });
-        const plan = Array.from({ length: 16 }, (_, i) => ({ target: i, request: { pod: `${id}-${i}`, container: "app", previous: i % 2 === 0 } }));
-        const result = await runPodLogCapturePlan(access, plan,
-          { ...DEFAULT_POD_LOG_CAPTURE_POLICY, concurrency: ctx.limits.podLogs.concurrency }, ctx.limits.podLogs, ctx.signal);
-        expect(result.map((item) => item.target)).toEqual(plan.map((item) => item.target));
+        const session = await ctx.clients.create({ createClient: (_clients, signal) =>
+          new LogCaptureSession(ctx.limits.logs, ctx.limits.logBytes, signal) });
+        await Promise.all(Array.from({ length: 16 }, (_, i) => session.capture(`${id}-${i}`, {
+          maxBytes: DEFAULT_LOG_CAPTURE_POLICY.maxBytesPerCapture, timeoutMs: 5000, onRecord() {},
+        }, async () => {
+          logging++; captures++; peakLog = Math.max(peakLog, logging);
+          await delay();
+          logging--;
+          return { captureStatus: "complete", bytesRead: 1 };
+        })));
         expect(ctx.artifacts.list().map((item) => item.path)).toEqual([`/tmp/${id}`]);
         return { status: CommandStatus.Partial, output: { steps: [] }, artifacts: ctx.artifacts.list() };
       },
     });
     const result = await collectOverviewSamples(context, ["a", "b", "c", "d", "e"], { kinds }, concurrency, command.run);
+    await context.disposeClients();
     expect(peakCollect).toBe(1);
     expect(peakLog).toBe(8);
     expect(logging).toBe(0);
@@ -81,7 +76,7 @@ test("cancelling overview drains the batch and preserves its partial evidence", 
 });
 
 test("defaults and overrides keep collect and log limits independent", () => {
-  expect(new CommandContext({}).limits.podLogs.concurrency).toBe(4);
+  expect(new CommandContext({}).limits.logs.concurrency).toBe(4);
   expect(overviewCollectConcurrency()).toBe(2);
   expect(overviewCollectConcurrency(undefined, 3)).toBe(3);
   expect(overviewCollectConcurrency(5, 3)).toBe(5);

@@ -1,6 +1,6 @@
 import { containsLogIdentity } from "./correlation";
 import { isInteractive } from "../../terminal/policy";
-import type { ServiceCatalog } from "@compforge/doctor-plugin";
+import { logDataSources, supportsLogs, type ServiceCatalog } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import {
   rankRecentServiceChoices,
@@ -108,7 +108,7 @@ export function resolveLogServices(raw: readonly string[], catalog: ServiceCatal
     if (service && !services.includes(service)) services.push(service);
   }
   if (!services.length) throw new Error("--service 未解析出任何服务");
-  const unsupported = services.filter((service) => !catalog.find(service)?.logs);
+  const unsupported = services.filter((service) => !supportsLogs(catalog.find(service)));
   if (unsupported.length) {
     throw new Error(`Doctor 未注册以下 Service 的日志采集能力：${unsupported.join(", ")}`);
   }
@@ -117,6 +117,7 @@ export function resolveLogServices(raw: readonly string[], catalog: ServiceCatal
 
 export interface LogServiceSelectionInput {
   raw?: readonly string[];
+  includeSources?: boolean;
   requestOwners?: ReadonlySet<string>;
   namespace: string;
   catalog: ServiceCatalog;
@@ -133,12 +134,13 @@ export async function resolveLogServiceSelection(
   input: LogServiceSelectionInput,
 ): Promise<string[] | undefined> {
   if (input.raw !== undefined) return resolveLogServices(input.raw, input.catalog);
-  const defaults = input.catalog.services.filter(service => service.logs !== undefined)
-    .filter(service => input.requestOwners?.has(service.name) || service.extensions?.some(extension => extension.kind === "request.workloads"))
+  const candidates = input.catalog.services.filter(service => service.logs || (input.includeSources && logDataSources(service).length));
+  const defaults = candidates.filter(service => (input.includeSources && logDataSources(service).length > 0)
+    || input.requestOwners?.has(service.name) || service.extensions?.some(extension => extension.kind === "request.workloads"))
     .map((service) => service.name);
   const interactive = isInteractive(input.interactive);
   if (!interactive) return defaults;
-  const listed = input.catalog.services.filter(service => service.logs !== undefined).map(service => ({ name: service.name }));
+  const listed = candidates.map(service => ({ name: service.name }));
   const choices = rankRecentServiceChoices(listed, input);
   if (!choices.length) {
     throw new Error(`namespace '${input.namespace}' 的 Plugin Catalog 中没有具备日志采集能力的 Service`);

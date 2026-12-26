@@ -1,14 +1,15 @@
-import { expect, test } from "bun:test";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ServiceDefinition, Workload } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
-import type { PodLogRequest, KubernetesPodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import type { PodLogRequest } from "@compforge/harness-toolbox/kubernetes/pod/log";
 import { CommandContext, CommandStatus } from "../src/command";
 import { EvidenceBundle } from "../src/collect/evidence";
 import { collectLog, resolveLogServiceSelection, type LogCollectOptions } from "../src/collect/log";
-import { logPlugin, logService } from "./log-fixture";
+import { mockPodGet, logPlugin, logService } from "./log-fixture";
 
 const ok = { ok: true, exitCode: 0, stderr: "", stdout: "", durationMs: 1, timedOut: false, command: [] };
 const labels = (name: string, container?: string): Workload => ({
@@ -29,6 +30,7 @@ async function capture(services: ServiceDefinition[], responses: Record<string, 
   const reads: PodLogRequest[] = [];
   const executor: Executor = {
     run: async args => {
+      if (args[0] === "version") return { ...ok, command: args };
       const key = args.join(" "); calls.push(key);
       if (args[0] === "config") return { ...ok, stdout: "test\nhttps://cluster.test", command: args };
       if (args[1] === "pods" && args[2] && !args[2].startsWith("-")) {
@@ -43,28 +45,26 @@ async function capture(services: ServiceDefinition[], responses: Record<string, 
     },
     exec: async () => { throw new Error("Workload lookup must not exec"); },
   };
-  const access: KubernetesPodLogAccess = {
-    clientVersion: async () => ({ ...ok, stdout: "test" }),
-    listServicePods: async () => { throw new Error("Logical Service names are not resource names"); },
-    collectPodLogs: async request => {
-      reads.push(request);
-      request.onLine?.(`[pod/${request.pod}/${request.container}] 2026-09-16T01:00:01Z INFO hello`);
-      return { ...ok, captureStatus: "complete", bytesRead: 10, attempts: 1 };
-    },
-  };
+  const get = mockPodGet(executor);
+  const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_namespace, request) => {
+    reads.push(request);
+    request.onLine?.(`2026-09-16T01:00:01Z INFO hello`);
+    return { ...ok, captureStatus: "complete", bytesRead: 10, attempts: 1 };
+  });
   try {
     const selections = Array.isArray(selection) ? selection : [selection];
     const results = await collectLog(selections.map((selected, index) => ({
       namespace: "test", services: services.map(service => service.name), traceIds: [], errorsOnly: false, ...selected,
       sinceTime: "2026-09-16T01:00:00Z", untilTime: "2026-09-16T02:00:00Z", outputDir: join(root, `item${index}`),
-    })), command, executor, () => {}, new EvidenceBundle(join(root, "sources")), access);
+    })), command, executor, () => {}, new EvidenceBundle(join(root, "sources")));
     const manifest = JSON.parse(readFileSync(join(root, "sources", "collection.json"), "utf8"));
     const itemManifests = selections.map((_, index) => JSON.parse(readFileSync(join(root, `item${index}`, "collection.json"), "utf8")));
     const itemFacts = itemManifests.map((manifest, index) => JSON.parse(readFileSync(join(root, `item${index}`, manifest.files.facts), "utf8")));
     const itemManifest = itemManifests[0]!;
     const facts = JSON.parse(readFileSync(join(root, "sources", manifest.files.facts), "utf8"));
     return { results, calls, reads, manifest, itemManifest, facts, itemFacts };
-  } finally { await command.disposeClients(); rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    logs.mockRestore(); get.mockRestore(); await command.disposeClients(); rmSync(root, { recursive: true, force: true }); }
 }
 
 test("logical Service resolves service/resource/labels Workloads and reads declared containers only", async () => {
@@ -84,7 +84,7 @@ test("logical Service resolves service/resource/labels Workloads and reads decla
     ["web-1", "app", false], ["web-1", "app", true], ["worker-1", "app", false], ["worker-1", "app", true],
   ]);
   const facts = result.facts.servicePods;
-  expect(facts.schemaVersion).toBe(2);
+  expect(facts.schemaVersion).toBe(3);
   expect(facts.byService["logical-api"].map((target: { instance: { workload: string } }) => target.instance.workload))
     .toEqual(["front", "jobs", "physical"]);
   expect(facts.byService["logical-api"][0].instance).toMatchObject({

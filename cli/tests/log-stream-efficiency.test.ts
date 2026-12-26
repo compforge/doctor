@@ -1,5 +1,6 @@
-import { logTarget, logIdentityExecutor } from "./log-fixture";
-import { expect, test } from "bun:test";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
+import { mockPodGet, logTarget, logIdentityExecutor } from "./log-fixture";
+import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,6 @@ import { renderLogResult } from "../src/collect/log/render";
 import { writeLogHtmlReport } from "../src/collect/log/html";
 import { logTimestampNanos } from "@compforge/harness-toolbox/kubernetes/pod/log";
 import type { LogInspectionFacts, LogProbeConfig } from "../src/collect/log/model";
-import type { KubernetesPodLogAccess, PodLogResult } from "@compforge/harness-toolbox/kubernetes/pod/log";
 
 test("trace discovery precedes content filtering and fires once per ID while retaining multiline errors", () => {
   const hits: string[] = [];
@@ -47,20 +47,17 @@ test("a fast hit is reported while a sibling is blocked; every Pod/current/previ
   const started: string[] = [];
   const messages: string[] = [];
   let completed = false;
-  const access: KubernetesPodLogAccess = {
-    clientVersion: async () => { throw new Error("unused"); },
-    listServicePods: async () => { throw new Error("unused"); },
-    collectPodLogs: async (request): Promise<PodLogResult> => {
-      started.push(`${request.pod}:${!!request.previous}`);
-      expect(request.untilTime).toBe("2026-09-09T02:00:00Z");
-      if (request.pod === "slow") await gate;
-      const line = `[pod/${request.pod}/app] 2026-09-09T01:00:00Z INFO trace-a found`;
-      if (request.pod !== "unmatched") request.onLine?.(line);
-      if (request.pod === "unmatched") request.onLine?.(line.replace("trace-a", "unrelated"));
-      return { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 2,
-        timedOut: false, command: ["logs", request.pod], captureStatus: "complete", bytesRead: 100, attempts: 1 };
-    },
-  };
+  const get = mockPodGet(logIdentityExecutor);
+  const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_namespace, request) => {
+    started.push(`${request.pod}:${!!request.previous}`);
+    expect(request.untilTime).toBe("2026-09-09T02:00:00Z");
+    if (request.pod === "slow") await gate;
+    const line = `2026-09-09T01:00:00Z INFO trace-a found`;
+    if (request.pod !== "unmatched") request.onLine?.(line);
+    if (request.pod === "unmatched") request.onLine?.(line.replace("trace-a", "unrelated"));
+    return { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 2,
+      timedOut: false, command: ["logs", request.pod], captureStatus: "complete", bytesRead: 100, attempts: 1 };
+  });
   const config: LogProbeConfig = { bizId: "request",
     traceIds: ["trace-a"], namespace: "test", services: ["api"], errorsOnly: true,
     linePattern: /ERROR/, untilTime: "2026-09-09T02:00:00Z", outputDir: root,
@@ -73,7 +70,7 @@ test("a fast hit is reported while a sibling is blocked; every Pod/current/previ
   };
   const command = new CommandContext({});
   try {
-    const pending = makeLogProbe(config.services, logIdentityExecutor).run({ command, config, access,
+    const pending = makeLogProbe(config.services, logIdentityExecutor).run({ command, config,
       bundle: new EvidenceBundle(root), startedAtMs: Date.now() - 10,
       log: (message) => { messages.push(message); if (message.includes("命中 api/fast")) notify(); },
     }, facts, config, []).then((value) => { completed = true; return value; });
@@ -101,5 +98,6 @@ test("a fast hit is reported while a sibling is blocked; every Pod/current/previ
     await writeLogHtmlReport(root, html, "test");
     expect(readFileSync(html, "utf8")).toContain("关联命中 2 Pod");
     expect(readFileSync(html, "utf8")).toContain("until-time=2026-09-09T02:00:00Z");
-  } finally { release(); await command.disposeClients(); rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    logs.mockRestore(); get.mockRestore(); release(); await command.disposeClients(); rmSync(root, { recursive: true, force: true }); }
 });

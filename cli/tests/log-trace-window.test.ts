@@ -10,11 +10,11 @@ import { traceLogWindows } from "../src/collect/log/trace-window";
 import { timePaddingMs, selectLogTimeWindow } from "../src/collect/log/window";
 import { createServiceCatalog } from "@compforge/doctor-plugin";
 import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { ClientNodePodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { parsePods } from "@compforge/harness-toolbox/kubernetes/pod";
 import type { PodLogRequest } from "@compforge/harness-toolbox/kubernetes/pod/log";
 import { traceExtension } from "../../packages/plugin/tests/extension-fixture";
-import { logService, podDiscoveryExecutor, logPlugin } from "./log-fixture";
+import { mockPodGet, logService, podDiscoveryExecutor, logPlugin } from "./log-fixture";
 
 function snapshot(traceId: string, startMs: number, complete = true) {
   const path = mkdtempSync(join(tmpdir(), "doctor-log-window-"));
@@ -31,7 +31,9 @@ const start = Date.parse("2026-11-04T09:08:33.963Z");
 /** @case A historical trace selects its actual interval, including the latest span end, independent of today's six-hour default. */
 test("complete trace spans define a padded window and survive collect delegation", async () => {
   const artifact = snapshot("trace-a", start);
-  const context = new CommandContext({}, undefined, { plugin: logPlugin() });
+  const context = new CommandContext({}, undefined, { plugin: logPlugin({ ...logService(),
+    extensions: [traceExtension({ access: {}, endpoint: { host: "unused", port: 80 }, resolve: async () => undefined })],
+  }) });
   const trace = spyOn(traceCommand, "run").mockResolvedValue({ status: CommandStatus.Ok, artifacts: [artifact],
     output: { items: [{ bizId: "biz-a", traceIds: ["trace-a"], artifacts: [artifact], status: CommandStatus.Ok }] } });
   const log = spyOn(logCommand, "run").mockResolvedValue({ status: CommandStatus.Ok, artifacts: [], output: { namespace: "test", services: [], items: [] } });
@@ -118,9 +120,9 @@ for (const variant of ["default", "profile", "cli"] as const) test(`log timePadd
   const discovery = podDiscoveryExecutor(pods);
   const ensure = spyOn(context, "ensureEnvironment").mockResolvedValue(undefined);
   const exec = spyOn(KubectlExecutor.prototype, "run").mockImplementation(args => args[0] === "auth" ? Promise.resolve({ ...ok, stdout: "yes\n" }) : discovery.run(args));
-  const version = spyOn(ClientNodePodLogAccess.prototype, "clientVersion").mockResolvedValue(ok);
+  const get = mockPodGet(discovery);
   const requests: PodLogRequest[] = [];
-  const logs = spyOn(ClientNodePodLogAccess.prototype, "collectPodLogs").mockImplementation(async request => {
+  const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_namespace, request) => {
     requests.push(request); request.onLine?.("2026-11-04T09:08:34Z INFO trace-a");
     return { ...ok, captureStatus: "complete", bytesRead: 50, attempts: 1 };
   });
@@ -140,7 +142,7 @@ for (const variant of ["default", "profile", "cli"] as const) test(`log timePadd
     expect(saved.params.since_time).toBe(requests[0]!.sinceTime);
     expect(saved.params.until_time).toBe(requests[0]!.untilTime);
   } finally {
-    for (const mock of [ensure, exec, version, logs, stdout]) mock.mockRestore();
+    for (const mock of [ensure, exec, get, logs, stdout]) mock.mockRestore();
     await context.disposeClients();
     for (const artifact of context.artifacts.list()) rmSync(dirname(artifact.path), { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });

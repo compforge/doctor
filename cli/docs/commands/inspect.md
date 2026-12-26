@@ -140,7 +140,7 @@ Pod 总数按环境、namespace 和 UID 去重，异常明细保留 Service/Work
 
 ### Kubernetes 访问与观测复用
 
-Core 的资源查询和 Plugin 借用同一个 Command 持有的 KubernetesClient，复用原生 HTTP
+Core 的资源查询和 Plugin 借用同一个 Command 持有的 KubernetesAccess，复用原生 HTTP
 连接池；资源证据记录实际 API request、observedAt 和耗时，不伪装成 kubectl 命令。
 单次 Inspect 内复用成功观测；完整、无筛选的列表可提供同 namespace 下的已存在对象。
 有分页后续或带 selector 的列表不会被当作完整快照，失败不缓存，跨 Command 不复用观测。

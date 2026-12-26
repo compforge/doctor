@@ -244,6 +244,20 @@ Plugin 的贡献深度随 command 类型变化：业务型命令由 capability �
 完成业务 ID、私有配置等投影，再交给 Core 的标准采集阶段。各阶段和访问边界见
 [Core 与 Plugin Service 的职责](#core-与-plugin-service-的职责)。
 
+### 日志数据源
+
+把 [ServiceLogDataSource](../../packages/plugin/src/log.ts) 放入 `Service.dataSources`。声明
+`kind: "log"`、服务内唯一的 `id`、`clientKey`、`access` 和 `identityKind`。例如作业服务可以声明
+`identityKind: "job_id"`，并通过 `logs.identityRelations` 允许从 `biz_id` 沿有向关系取得 `job_id`。
+直接按原始输入定位的服务可使用 `biz_id`。加载 Catalog 时只读取声明。
+
+`createClient(context)` 接收受声明权限约束的访问能力，返回实现 Harness `LogClient<T>` 的
+`ServiceLogClient<T>`。Core 先调用 `resolveTargets`，传入单个身份、当前请求的关联 Facts、
+时间窗和取消信号。每个目标的 `id` 必须稳定标识一个可公开的实例，其余字段只传给同一 Client 的
+`capture(target, options)`。Plugin 校验实例归属，遵守信号、超时和字节上限，按顺序通过
+`onRecord` 交付逻辑事件并报告实际读取字节数。实例已替换时返回 `unavailable`，截断时返回
+`partial`。Core 统一调度、过滤和交付，见 [Log 采集](commands/log.md)。
+
 ### 文件数据源
 
 `fileDataSource(paths, { workload, access, resolve })` 直接作为数组成员，

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServiceCatalog } from "@compforge/doctor-plugin";
 import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { ClientNodePodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { parsePods } from "@compforge/harness-toolbox/kubernetes/pod";
 import { inspectExtension } from "../../packages/plugin/tests/extension-fixture";
 import { CommandContext, CommandStatus } from "../src/command";
@@ -14,7 +14,7 @@ import type { CommandResult } from "../src/command";
 import type { LogOutput } from "../src/collect/log";
 import { dataCommand } from "../src/collect/data/command";
 import { logCommand } from "../src/collect/log/command";
-import { logService, podDiscoveryExecutor } from "./log-fixture";
+import { mockPodGet, logService, podDiscoveryExecutor } from "./log-fixture";
 import { captureSerializedDirectory, finalizeResult } from "./report-fixture";
 
 /** @case id=log-input-key-fallback,desc=`关联不可用时仍采集输入 ID 日志`,expect=`输入 key 命中保留且没有无过滤降级` */
@@ -44,10 +44,10 @@ for (const variant of ["collected", "partial", "failed", "raw", "reuse", "collec
       status: { phase: "Running", containerStatuses: [{ name: "app", containerID: "current", restartCount: 0 }] } }] }), "test");
     const discovery = podDiscoveryExecutor(pods);
     const exec = spyOn(KubectlExecutor.prototype, "run").mockImplementation(args => args[0] === "auth" ? Promise.resolve({ ...ok, stdout: "yes\n" }) : discovery.run(args));
-    const version = spyOn(ClientNodePodLogAccess.prototype, "clientVersion").mockResolvedValue(ok);
-    const logs = spyOn(ClientNodePodLogAccess.prototype, "collectPodLogs").mockImplementation(async request => {
+    const get = mockPodGet(discovery);
+    const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_namespace, request) => {
       for (const text of ["ERROR input a failed", "ERROR input b failed", "ERROR carrier-a observer failed", "ERROR carrier-b cleanup failed", "ERROR carrier-a-other unrelated", "INFO unrelated request"]) {
-        request.onLine?.(`[pod/server-pod/app] 2026-09-16T01:00:01Z ${text}`);
+        request.onLine?.(`2026-09-16T01:00:01Z ${text}`);
       }
       return { ...ok, captureStatus: "complete", bytesRead: 200, attempts: 1 };
     });
@@ -104,7 +104,7 @@ for (const variant of ["collected", "partial", "failed", "raw", "reuse", "collec
         expect(stored.items[0].resolutionGaps).toEqual(partial!.resolutionGaps);
       }
     } finally {
-      for (const mock of [stdout, stderr, ensure, exec, version, logs]) mock.mockRestore();
+      for (const mock of [stdout, stderr, ensure, exec, get, logs]) mock.mockRestore();
       captured.restore();
       await context.disposeClients();
       for (const artifact of context.artifacts.list()) rmSync(dirname(artifact.path), { recursive: true, force: true });

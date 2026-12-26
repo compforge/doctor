@@ -1,8 +1,8 @@
-import { DEFAULT_POD_LOG_CAPTURE_POLICY } from "./log-policy";
+import { DEFAULT_LOG_CAPTURE_POLICY } from "./log-policy";
 import { ClientManager, EnvironmentContext } from "@compforge/harness-common";
 import { resolveKubernetesEnvironment, type ResolvedKubernetesEnvironment } from "../infra/k8s/environment";
 import { ConcurrencyPool } from "@compforge/harness-toolbox/concurrency";
-import { PodLogByteBudget } from "@compforge/harness-toolbox/kubernetes/pod/log/capture-plan";
+import { LogByteBudget } from "@compforge/harness-toolbox/log";
 import type { PluginDefinition } from "@compforge/doctor-plugin";
 import {
   createKubernetesCommandContext,
@@ -96,7 +96,7 @@ export class CommandContext {
   readonly #clients: ClientManager;
 
   /** One budget for the entire command tree, independent of the number of child collects. */
-  readonly limits: { readonly podLogs: ConcurrencyPool; readonly podLogBytes: PodLogByteBudget };
+  readonly limits: { readonly logs: ConcurrencyPool; readonly logBytes: LogByteBudget };
   readonly artifacts = new CommandArtifacts();
   readonly #kubernetes = new WeakMap<Executor, KubernetesCommandContext>();
   readonly #decisions = new Map<object, Map<string, Promise<unknown>>>();
@@ -112,7 +112,7 @@ export class CommandContext {
     },
     readonly options: CommandContextOptions = {},
   ) {
-    this.limits = { podLogBytes: new PodLogByteBudget(DEFAULT_POD_LOG_CAPTURE_POLICY.maxTotalBytes), podLogs: new ConcurrencyPool(profile.value.log?.concurrency ?? DEFAULT_POD_LOG_CAPTURE_POLICY.concurrency) };
+    this.limits = { logBytes: new LogByteBudget(DEFAULT_LOG_CAPTURE_POLICY.maxTotalBytes), logs: new ConcurrencyPool(profile.value.log?.concurrency ?? DEFAULT_LOG_CAPTURE_POLICY.concurrency) };
     this.#plugin = options.plugin;
     this.runSignal = options.signal
       ? AbortSignal.any([options.signal, this.#controller.signal]) : this.#controller.signal;

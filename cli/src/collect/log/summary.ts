@@ -41,6 +41,7 @@ export function logSummary(output: LogOutput): Summary {
           { label: `${subject} · 状态`, path: [...prefix, "status"] },
           ...(item.stats ? [
             { label: `${subject} · 已获得匹配事件（非错误数）`, path: [...prefix, "stats", "matchedEventCount"] },
+            ...(item.stats.sourceCount ? [{ label: `${subject} · 自定义日志采集`, path: [...prefix, "stats", "sourceCount"] }] : []),
             { label: `${subject} · 扫描 Pod`, path: [...prefix, "stats", "scannedPodCount"] },
           ] : []),
           ...(item.reason ? [{ label: `${subject} · 原因`, path: [...prefix, "reason"] }] : []),

@@ -5,7 +5,7 @@ import type { LogCollectOptions, LogCommandContext, LogInspectionFacts, LogWorkl
 import { collectedFact, failedFact, unavailableFact } from "../../protocol";
 import { discoverKubernetesWorkload } from "../../../infra/k8s/workload";
 
-const LOG_TARGET_SCHEMA_VERSION = 2;
+const LOG_TARGET_SCHEMA_VERSION = 3;
 
 function failureReason(result: ExecResult): string {
   return result.stderr.trim().split("\n")[0] || `exit=${result.exitCode}`;
@@ -24,7 +24,13 @@ export function makeLogInspect(
   return {
     id: "log-target",
     run: async (ctx) => {
-      const version = await ctx.access.clientVersion();
+      if (workloads && !Object.values(workloads).some(names => names.length) && ctx.config.sourceIds) {
+        return {
+          runtime: collectedFact("log.runtime", "log-target", {}),
+          servicePods: { ...collectedFact("log.service-pods", "log-target", { byService: {}, missing: {} }), schemaVersion: LOG_TARGET_SCHEMA_VERSION },
+        };
+      }
+      const version = await executor.run(["version", "--client"], { timeoutMs: 15_000, signal: ctx.command.signal });
       ctx.bundle.addStep({
         id: "kubectl-version", title: "kubectl 客户端版本", risk: "observe",
         status: version.ok ? "ok" : "failed", command: version.command,
@@ -48,6 +54,7 @@ export function makeLogInspect(
         const service = (catalog ?? ctx.command.plugin.services).find(serviceName);
         const targets: LogWorkloadTarget[] = byService[serviceName] = [];
         const gaps: string[] = missing[serviceName] = [];
+        if (workloads && !workloads[serviceName]?.length && ctx.config.sourceIds?.[serviceName]?.length) continue;
         if (!service?.workloads.length) {
           gaps.push(`${serviceName}: 未声明可采集日志的 Workload`);
           continue;
@@ -85,9 +92,8 @@ export function makeLogInspect(
             if (!containers.length) gaps.push(`${serviceName}/${workload.name}/${pod.name}: 没有可读取的 application container${ctx.config.container || workload.container ? " '" + (ctx.config.container ?? workload.container) + "'" : ""}`);
             for (const container of containers) targets.push({
               instance: { ...instance, container: container.name },
-              current: container.containerId ? JSON.stringify([instance.uid, container.containerId]) : undefined,
-              previous: container.lastTermination?.containerId
-                ? JSON.stringify([instance.uid, container.lastTermination.containerId]) : undefined,
+              current: container.containerId,
+              previous: container.lastTermination?.containerId,
               hasPrevious: container.restartCount > 0 && container.hasPreviousTerminated,
             });
           }

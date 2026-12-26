@@ -4,14 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServiceCatalog, type RequestWorkloadsExtension, type Workload } from "@compforge/doctor-plugin";
 import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { ClientNodePodLogAccess } from "@compforge/harness-toolbox/kubernetes/pod/log";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { parsePods } from "@compforge/harness-toolbox/kubernetes/pod";
 import { traceExtension } from "../../packages/plugin/tests/extension-fixture";
 import { CommandContext, CommandStatus } from "../src/command";
 import { runCollectInspect } from "../src/collect/inspect";
 import { logCommand } from "../src/collect/log/command";
 import { resolveRequestWorkloads } from "../src/collect/request-workloads";
-import { logPlugin, logService, podDiscoveryExecutor } from "./log-fixture";
+import { mockPodGet, logPlugin, logService, podDiscoveryExecutor } from "./log-fixture";
 
 // @case request-workloads-request-isolation: one batch may select different subsets, no targets, or fail lookup.
 for (const ids of [["a", "b", "none", "broken"], ["none"], ["broken"], ["a", "broken"]]) {
@@ -46,11 +46,11 @@ for (const ids of [["a", "b", "none", "broken"], ["none"], ["broken"], ["a", "br
       if (args[0] === "get" && args[1] === "pods") discovered.push(name);
       return podDiscoveryExecutor(pods(name)).run(args);
     });
-    const version = spyOn(ClientNodePodLogAccess.prototype, "clientVersion").mockResolvedValue(ok);
+    const get = mockPodGet({ run: exec });
     const captured: string[] = [];
-    const logs = spyOn(ClientNodePodLogAccess.prototype, "collectPodLogs").mockImplementation(async request => {
+    const logs = spyOn(KubernetesAccess.prototype, "logs").mockImplementation(async (_namespace, request) => {
       captured.push(request.pod);
-      request.onLine?.(`[pod/${request.pod}/app] 2026-11-05T01:00:00Z INFO trace-a trace-b`);
+      request.onLine?.(`2026-11-05T01:00:00Z INFO trace-a trace-b`);
       return { ...ok, captureStatus: "complete", bytesRead: 50, attempts: 1 };
     });
     const stdout = spyOn(process.stdout, "write").mockImplementation(() => true);
@@ -83,11 +83,11 @@ for (const ids of [["a", "b", "none", "broken"], ["none"], ["broken"], ["a", "br
         expect(diagnosis.evidence.facts.servicePods.byService.worker.map((target: { instance: { pod: string } }) => target.instance.pod))
           .toEqual(["pod-" + item.bizId]);
       }
-      if (!expected.length) expect(version).not.toHaveBeenCalled();
+      if (!expected.length) expect(get).not.toHaveBeenCalled();
     } finally {
       await context.disposeClients();
       for (const artifact of [...context.artifacts.list(), ...result?.artifacts ?? []]) rmSync(artifact.path, { recursive: true, force: true });
-      ensure.mockRestore(); exec.mockRestore(); version.mockRestore(); logs.mockRestore(); stdout.mockRestore(); stderr.mockRestore();
+      ensure.mockRestore(); exec.mockRestore(); get.mockRestore(); logs.mockRestore(); stdout.mockRestore(); stderr.mockRestore();
       rmSync(root, { recursive: true, force: true });
     }
   });

@@ -7,7 +7,7 @@ import { openPluginContext } from "../plugin/context";
 
 /** @spec Every Service source borrows a typed client from the root lifecycle under declared access. */
 export async function borrowServiceClient<C extends Client>(
-  command: CommandContext, collect: KubernetesCommandConfig, executor: Executor,
+  command: CommandContext, collect: { kubernetes: Pick<KubernetesCommandConfig["kubernetes"], "namespace" | "kubeconfig" | "context"> }, executor: Executor,
   service: string, capability: Pick<ServiceDataSource, "access">, source: PluginDataSource<C>,
 ): Promise<C> {
   const context = await openPluginContext(executor, collect.kubernetes, {
