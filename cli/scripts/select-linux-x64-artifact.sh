@@ -44,7 +44,7 @@ if ! version_ge "$glibc" "2.17"; then
   exit 2
 fi
 
-# 4.19/glibc 2.28 已验证可运行 Bun/OpenTUI；更老的环境继续选择 Node SEA。
+# 4.19/glibc 2.28 已验证可运行 Bun；更老的环境继续选择 Node SEA。
 if version_ge "$kernel" "5.6" && version_ge "$glibc" "2.25"; then
   echo "doctor-$version-debian-x64-kernel-5.6-glibc-2.25"
 elif version_ge "$kernel" "4.19" && version_ge "$glibc" "2.28"; then

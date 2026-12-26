@@ -6,11 +6,11 @@ import { join } from "node:path";
 import { applyCommandDefaults } from "../src/app/command-defaults";
 import { commandOptionsWithSources, withoutShadowedDefaults } from "../src/app/option-sources";
 import { prepareCommand } from "../src/app/prepare";
-import { bootstrap, createLocalAgentContext, effectiveAgentProfile } from "../src/app/bootstrap";
+import { createLocalAgentContext, effectiveAgentProfile } from "../src/chat/environment";
 import { domainInput } from "../src/command/options";
 import { overviewSampleCount } from "../src/overview/options";
 import { resolveCollectNamespace } from "../src/infra/k8s/context";
-import { profileToUpload, validateProfile } from "../src/app/config/config";
+import { validateProfile } from "../src/app/config/config";
 import type { Profile } from "../src/command/profile";
 import { runCommand } from "../src/app/command";
 import { CommandStatus } from "../src/command";
@@ -93,7 +93,7 @@ test("empty explicit targets error instead of falling back to the profile", () =
     { readonly: true, namespace: "profile" })).toThrow("--namespace 不能为空");
 });
 
-test("Chat uses the invocation kubeconfig for validation, Skill injection, and remote upload", () => {
+test("Chat uses the invocation kubeconfig for validation and Skill injection", () => {
   const directory = temporaryDirectory();
   const config = join(directory, "config.yaml");
   const kubeconfig = join(directory, "selected-kubeconfig");
@@ -104,17 +104,7 @@ test("Chat uses the invocation kubeconfig for validation, Skill injection, and r
   expect(validateProfile(effective).errors).toEqual([]);
   expect(createLocalAgentContext("test", effective, context.options.environment?.context).shellEnv)
     .toMatchObject({ TARGET_KUBECONFIG: kubeconfig, TARGET_KUBE_CONTEXT: "selected" });
-  expect(profileToUpload(effective).kube?.kubeconfig).toBe("selected config bytes");
   expect(context.profile.value.kube?.kubeconfig_path).toBe("/missing/profile-target");
   expect(validateProfile(effectiveAgentProfile(effective, { kubeconfig: "/missing/explicit" })).errors)
     .toContain("kubeconfig path not found: /missing/explicit");
-});
-
-test("remote Chat refuses to silently ignore an unsupported explicit context", async () => {
-  const directory = temporaryDirectory();
-  const config = join(directory, "config.yaml");
-  writeFileSync(config, "default_profile: test\nprofiles:\n  test:\n    readonly: true\n");
-  const context = prepareCommand({ config, context: "explicit" }, false);
-  await expect(bootstrap({ config, server: true }, undefined, context))
-    .rejects.toThrow("远端 chat 暂不支持 --context");
 });

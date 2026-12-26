@@ -49,9 +49,8 @@ describe("empty configuration entry", () => {
     expect(() => resolveWorkingProfile({})).toThrow();
   });
 
-  test("rejects profile selection, resume, and configuration writers", async () => {
+  test("rejects profile selection and configuration writers", async () => {
     expect(() => resolveWorkingProfile({ config: "", profile: "dev" })).toThrow("--profile");
-    expect(() => resolveWorkingProfileName({ config: "", resume: true })).toThrow("--resume");
     await expect(runProfile(undefined, { config: "" })).rejects.toThrow("unavailable");
     await expect(runInit({ config: "" })).rejects.toThrow("unavailable");
   });

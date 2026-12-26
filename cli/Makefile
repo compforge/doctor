@@ -34,7 +34,7 @@ dev:
 
 # 构建本机 CLI 并验证打包行为。跨平台发布矩阵使用 build-all。
 build: $(if $(filter true,$(BUNDLE_RUNTIME)),build-host,build-node)
-	bun test ./packaging/*.build.ts
+	DOCTOR_TEST_EXECUTABLE="$(if $(filter true,$(BUNDLE_RUNTIME)),$(abspath $(DIST_DIR)/doctor))" bun test ./packaging/*.build.ts
 
 .PHONY: build-host
 build-host: prepare-dist
@@ -80,7 +80,7 @@ build-linux-arm64: prepare-dist
 build-linux-arm64-kernel-4.19: build-linux-arm64
 	cp $(DIST_DIR)/$(DOCTOR_ARTIFACT_PREFIX)-debian-arm64-kernel-5.6-glibc-2.25 $(DIST_DIR)/$(DOCTOR_ARTIFACT_PREFIX)-debian-arm64-kernel-4.19-glibc-2.28
 
-# 麒麟使用 Node SEA，避免 Bun 在 ARM64 64KB 页系统上启动失败；保留 OpenTUI 全屏交互。
+# 麒麟使用 Node SEA，避免 Bun 在 ARM64 64KB 页系统上启动失败。
 build-kylin: build-kylin-arm64 build-kylin-x86-64
 
 build-kylin-arm64: prepare-dist

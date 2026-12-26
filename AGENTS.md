@@ -11,8 +11,7 @@ Inspect/Probe/Detector contribution 声明确定性诊断工作，通过 capabil
 报告交付和本地 agent 问答。业务知识和私有 Service 访问规则不进入本仓，通过 Plugin 协议由使用方
 独立实现和分发。
 
-本仓包含通用 CLI、可复用 Agent、Plugin SDK、业务中立的示例 Plugin，以及可选 Doctor server 的宿主
-边界；不包含任何企业内部 server、业务 Plugin、Skill、环境配置或私有部署信息。
+本仓包含通用 CLI、Plugin SDK 和业务中立的示例 Plugin；不包含任何企业内部 server、业务 Plugin、Skill、环境配置或私有部署信息。
 
 ## 诊断能力模型
 
@@ -63,8 +62,6 @@ Overview 中观察实际业务表现。读取结果时结合原始证据、采�
 |---|---|
 | `cli/` | Doctor CLI：命令入口、诊断编排、通用 infra、Evidence 与报告 |
 | `toolkit/` | 独立版本的诊断工具、debug image 与离线系统包；按执行位置的 OS/arch 分发 |
-| `server/` | 可选 Doctor server 的宿主边界 |
-| `packages/agent/` | `@compforge/doctor-agent`：供 CLI 与 server 宿主共用的 agent loop、Skill 输入和 AgentUE 输出 |
 | `packages/plugin/` | `@compforge/doctor-plugin`：Plugin、Service Catalog、contribution 与 capability 公共协议 |
 | `plugins/example/` | 只演示协议接入的业务中立 Plugin |
 
@@ -90,8 +87,8 @@ Core 与 Plugin 共用的基础设施由 Quality Harness 的 `@compforge/harness
    采集阶段允许受控的临时准备，Detector 与 Render 只消费已取得的 Facts/Observations，不继续访问外部资源。
 4. **默认安全边界显式化**：命令先完成配置、capability、环境与实际 access 准备，再进入领域工作；
    外部访问应声明超时、容量与权限，有副作用的操作必须在执行前展示并确认。
-5. **Agent 共用，宿主分离**：CLI 与 server 通过各自的 interface、凭据和执行环境使用同一
-   `packages/agent`；Skill 跟随 Doctor Host 当前加载的精确 Plugin 版本，不建立独立安装、选择或升级生命周期。
+5. **本地 Chat**：Pi SDK 管理交互与会话，CLI 提供模型访问、诊断目标和工具环境。
+   Skill 跟随 Doctor Host 当前加载的精确 Plugin 版本，不建立独立安装、选择或升级生命周期。
 6. **Core 内容与版本同步演进**：Doctor Core 的代码或非 Markdown 用户可见内容发生变化时，必须在同一
    PR 运行 `make -C cli bump-version` 提升 patch version；纯 Markdown 文档改动无需提升版本。
    根 `VERSION` 是 Core 的唯一版本事实源；`cli/src/app/version.ts` 通过 text import 读取并在构建时嵌入，
@@ -124,4 +121,4 @@ Core 与 Plugin 共用的基础设施由 Quality Harness 的 `@compforge/harness
 - [配置与目标](cli/docs/configuration.md) — 参数来源、Environment 身份与宿主目标传递
 - [Service 声明与接入](cli/docs/service.md) · [Plugin 分发](cli/docs/plugin.md) — 业务声明与宿主装配
 - `cli/docs/commands/eval.md` — Eval 数据集触发、关联证据采集与质量评估边界
-- `docs/chat.md` — Doctor Chat 数据流、Agent 复用边界与 Plugin Skill 生命周期
+- `docs/chat.md` — Doctor Chat 数据流、Pi SDK 接入与 Plugin Skill 生命周期

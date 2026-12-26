@@ -16,7 +16,7 @@ Doctor CLI 是本地诊断入口，以 Provision、Health、Overview、Collect�
 - **运行概览**：`doctor overview` 展示历史统计和耗时分布，按需从可下钻条目选取 biz-id，确认后复用 Collect。
 - **数据集采集**：`doctor eval` 从统一 Case 目录选择 CaseSet，逐例触发并复用 Collect 取得关联证据，不做质量评分。
 - **Case 与性能观测**：`doctor case` 列出并发送选中的 HTTP Case；`doctor perf` 从目录选择适用的 Case，Perf 复用共享 Harness 观测自然流量，按需加压并采集同窗口证据。
-- **开放式问答**：`doctor chat` 默认运行本地 Agent；显式 `--server` 才连接远端，两者共用 AgentUE/chat-tui 交互。
+- **开放式问答**：`doctor chat` 使用 Pi SDK 在本地交互。
 - **Extension 扩展**：Core、Plugin、Service 和本地适配器共用按 kind 发现的注册机制；公共契约归 `../packages/plugin`。
 
 ## 代码地图与核心模块
@@ -47,15 +47,13 @@ cli/src/
 ├── case/                共享 Case 目录、身份与单请求执行
 ├── datasource/          Service 数据源访问装配
 ├── perf/                自然流量/加压观测与同窗口证据编排
-├── chat/                Session / Controller 与 AgentUE adapter
+├── chat/                Pi runtime、模型、工具环境与本地会话
 ├── plugin/              Plugin 宿主选择、加载与公共协议适配
 ├── model/               Chat 使用的模型目录与推理访问
 ├── terminal/            选择、确认与输出边界
-├── protocol/            可选远端协议 client
 └── infra/               Host、Target、Kubernetes 与外部资源 adapter
 
 packages/plugin/         Plugin、Service、capability 与 Inspect/Probe/Detector contribution 公共协议
-packages/agent/          CLI/server 共用的 Agent runtime
 plugins/<plugin>/        具体 Service 实现、固定查询与 Skills
 toolkit/                 独立版本的诊断工具和平台资源
 ```
@@ -136,7 +134,7 @@ Evidence、Findings 和纯 Detector，再实现 Inspect、Probe 与 Renderer。�
 | 命令准备、执行作用域与资源回收 | [Command 生命周期](docs/command.md)、[配置与目标](docs/configuration.md)、[数据源生命周期](docs/datasource.md) |
 | 证据采集、状态与交付 | [Collect 协议](docs/collect.md) 管采集与判断，[Command 输出](docs/command.md#输出契约) 管状态、Artifact 与 manifest，[HTML 渲染](docs/report.md) 管离线页面与导航 |
 | Service 声明、业务扩展与宿主装配 | [Service 声明](docs/service.md)、[Plugin 分发](docs/plugin.md)、[Extension 调用边界](docs/extension.md)、[发行版](docs/distribution.md) |
-| Chat 会话与命名 | [Chat 命名](docs/commands/chat.md#命名)、[Doctor Chat 与共享 Agent](../docs/chat.md) |
+| Chat 会话 | [Chat 命令](docs/commands/chat.md)、[Doctor Chat 与 Pi SDK](../docs/chat.md) |
 | Case 资产、执行与负载观测 | [Case](docs/commands/case.md)、[Eval](docs/commands/eval.md)、[Perf](docs/commands/perf.md) |
 | 巡检、回顾与问题取证 | [Health](docs/commands/health.md)、[Overview](docs/commands/overview.md)、[Collect](docs/commands/collect.md) |
 | 资源、租户与存储 | [Resource](docs/commands/resource.md)、[Compute](docs/commands/compute.md)、[Resize](docs/commands/resize.md)、[Tenant](docs/commands/tenant.md)、[DB](docs/commands/db.md)、[S3](docs/commands/s3.md) |

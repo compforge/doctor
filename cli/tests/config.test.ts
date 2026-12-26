@@ -5,7 +5,6 @@ import { join } from "node:path";
 import {
   loadConfig,
   resolveProfile,
-  profileToUpload,
   validateProfile,
 } from "../src/app/config/config";
 import type { Config } from "../src/app/config/model";
@@ -23,12 +22,10 @@ describe("loadConfig", () => {
       "config.yaml",
       `profiles:
   ro:
-    server: 10.0.0.5:8080
     readonly: true
 `,
     );
     const cfg = loadConfig(p);
-    expect(cfg.profiles.ro.server).toBe("10.0.0.5:8080");
     expect(cfg.profiles.ro.readonly).toBe(true);
   });
 
@@ -37,7 +34,6 @@ describe("loadConfig", () => {
     const cfg = loadConfig("/tmp/nope-doctor.yaml");
     expect(cfg.default_profile).toBe("default");
     expect(cfg.profiles.default.kube?.kubeconfig_path).toBeUndefined();
-    expect(cfg.profiles.default.server).toBeUndefined();
   });
 
   it("empty file yields default profile", () => {
@@ -71,8 +67,8 @@ describe("resolveProfile", () => {
   const cfg: Config = {
     default_profile: "ro",
     profiles: {
-      ro: { server: "h:1", readonly: true },
-      full: { server: "h:1", readonly: false },
+      ro: { readonly: true },
+      full: { readonly: false },
     },
   };
 
@@ -104,7 +100,6 @@ describe("validateProfile", () => {
 
   it("errors when kubeconfig_path file does not exist", () => {
     const result = validateProfile({
-      server: "h:1",
       readonly: true,
       kube: { kubeconfig_path: "/tmp/nope-kc.yaml" },
       llm: completeLlm,
@@ -114,7 +109,6 @@ describe("validateProfile", () => {
 
   it("warns when readonly=true but db.user looks admin", () => {
     const result = validateProfile({
-      server: "h:1",
       readonly: true,
       db: { user: "root", password: "x" },
       llm: completeLlm,
@@ -124,7 +118,6 @@ describe("validateProfile", () => {
 
   it("errors when db missing user or password", () => {
     const result = validateProfile({
-      server: "h:1",
       readonly: true,
       db: { user: "ro", password: "" },
       llm: completeLlm,
@@ -132,30 +125,8 @@ describe("validateProfile", () => {
     expect(result.errors.some((e) => /db\.password/.test(e))).toBe(true);
   });
 
-  it("errors when llm fully missing", () => {
-    const result = validateProfile({ server: "h:1", readonly: true });
-    expect(result.errors.some((e) => e.toLowerCase().includes("llm"))).toBe(true);
-  });
-
-  it("allows local chat to resolve a model when llm is missing", () => {
-    const result = validateProfile(
-      { server: "h:1", readonly: true },
-      { requireServerLlm: false },
-    );
-    expect(result.errors).toEqual([]);
-  });
-
-  it("errors when llm.api_key missing", () => {
-    const result = validateProfile({
-      server: "h:1",
-      readonly: true,
-      llm: { provider: "openai", endpoint: "http://x/v1", model: "m" },
-    });
-    expect(result.errors.some((e) => e.includes("api_key"))).toBe(true);
-  });
-
   it("passes (no errors) when llm fully provided", () => {
-    const result = validateProfile({ server: "h:1", readonly: true, llm: completeLlm });
+    const result = validateProfile({ readonly: true, llm: completeLlm });
     expect(result.errors).toEqual([]);
   });
 
@@ -197,33 +168,6 @@ describe("validateProfile", () => {
     });
     expect(invalid.errors.some((error) => error.includes("metricdb.url"))).toBe(true);
     expect(invalid.errors.some((error) => error.includes("metricdb.password"))).toBe(true);
-  });
-});
-
-describe("profileToUpload", () => {
-  it("reads kubeconfig file content into wire ProfileUpload", () => {
-    const kc = makeTmpFile("kc.yaml", "apiVersion: v1\nkind: Config\n");
-    const up = profileToUpload({
-      server: "h:1",
-      readonly: true,
-      kube: { kubeconfig_path: kc },
-      db: { user: "ro", password: "secret" },
-    });
-    expect(up.readonly).toBe(true);
-    expect(up.kube?.kubeconfig).toContain("apiVersion: v1");
-    expect(up.db?.user).toBe("ro");
-    expect(up.db?.password).toBe("secret");
-    expect(up.db?.host_override).toBeUndefined();
-  });
-
-  it("expands ~ in kubeconfig_path", () => {
-    expect(() =>
-      profileToUpload({
-        server: "h:1",
-        readonly: true,
-        kube: { kubeconfig_path: "~/definitely-not-here.yaml" },
-      }),
-    ).toThrow(/ENOENT|not found/i);
   });
 });
 

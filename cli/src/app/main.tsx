@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
+import type { ChatFlags } from "../chat";
 import { existsSync } from "node:fs";
 import { caseListCommand } from "../case/list-command";
 import { serviceOption } from "./service-option";
-import { isRemoteChat } from "./config/state";
 import { withLogger } from "../terminal/log";
 import { explicitDoctorArgs } from "./agent-commands";
 import { commandOptionsWithSources } from "./option-sources";
@@ -10,7 +10,7 @@ import type { CollectHttpCliOpts } from "../collect/http";
 import type { CollectNetworkCliOpts } from "../collect/network";
 import { writeOutput } from "../terminal/output";
 // 入口只做子命令路由：
-//   doctor chat              → 默认本地 Agent；--server 显式选择远端 Agent（app/repl.tsx）
+//   doctor chat              → 本地 Pi 会话
 //   doctor mem               → 选择后端、attach Python 进程并回传对象堆（collect/）
 //   doctor mema              → 在本机解析并诊断一个或多个对象堆（collect/）
 //   doctor cpu               → 无 server 直连采集：pod Python CPU 线程栈证据包（collect/）
@@ -37,7 +37,6 @@ import { embeddedPlugins, extractDistributionArgument, loadDistributionManifest,
 import { applyCommandDefaults, configureDeliveryHelp, deliveryFormatOption } from "./command-defaults";
 import { DOCTOR_COMMANDS, selectVisibleCommands } from "./command-selection";
 import { formatDistributionVersion, formatDoctorVersion } from "./version";
-import { mapErrorMessage } from "../protocol";
 import { type CollectTraceCliOpts } from "../collect/trace";
 import { type CollectLogCliOpts } from "../collect/log";
 import { type CollectDataCliOpts } from "../collect/data";
@@ -54,7 +53,6 @@ import {
 import { registerComputeCommand } from "../compute/command";
 import { registerHealthCommand } from "../health/command";
 import { registerOverviewCommand } from "../overview/command";
-import type { CliFlags } from "../protocol";
 import { reportError } from "./error-report";
 import { runInit } from "./init";
 import { resolveWorkingProfile, runProfile } from "./profile";
@@ -93,24 +91,21 @@ import { chooseName, promptListedChoice } from "../terminal/selection";
 type RawBizIdOptions<T> = Omit<T, "bizIds" | "bizId"> & { bizId?: string[] };
 
 // REPL 选项只属于 chat 子命令，root 保持为中性的能力索引。
-function withReplOptions(cmd: CommandT): CommandT {
+function withChatOptions(cmd: CommandT): CommandT {
   return cmd
     .option("-p, --profile <name>", "profile name from ~/.doctor/config.yaml")
-    .option("--server", "use the doctor-server configured by the profile", false)
     .option("-c, --continue", "继续当前目录最近的本地会话")
-    .option("-r, --resume [id]", "选择本地历史会话；--server 时恢复远端会话")
+    .option("-r, --resume", "选择当前环境的本地历史会话")
     .option("--session <path-or-id>", "恢复指定本地 JSONL 会话文件或 ID")
     .option("--session-dir <dir>", "本地会话根目录（默认 ~/.doctor/sessions）")
     .option("--no-session", "不保存本地聊天")
     .option("--config <path>", 'Doctor 配置路径；空字符串禁用外部配置');
 }
 
-function toReplFlags(opts: Record<string, unknown>): CliFlags {
+function toChatFlags(opts: Record<string, unknown>): ChatFlags {
   return {
-    profile: opts.profile as string | undefined,
     namespace: opts.namespace as string | undefined,
-    resume: opts.resume === true ? true : (opts.resume as string | undefined),
-    server: opts.server === true,
+    resume: opts.resume === true,
     continue: opts.continue === true,
     session: typeof opts.session === "string" ? opts.session : undefined,
     noSession: opts.session === false,
@@ -452,8 +447,8 @@ export function createDoctorProgram(
 
   const catalog = new CliCommand().copyInheritedSettings(program);
 
-  withReplOptions(
-    catalog.command("chat").description("交互式 AI 问诊（默认本地；--server 显式连接 profile 中的 doctor-server）")
+  withChatOptions(
+    catalog.command("chat").description("交互式 AI 问诊（本地 Pi 会话）")
       .addHelpText("after", `
 分析思路：
   围绕问题选择工具并检查返回证据，使用当前 Plugin 随版本提供的业务 Skill。
@@ -462,10 +457,8 @@ export function createDoctorProgram(
 `),
   ).action(async (opts, command: CommandT) => {
     opts = commandOptionsWithSources(command);
-    const flags = toReplFlags(opts);
-    // Local session selection belongs to Chat, not the legacy remote profile resolver.
-    const remoteResume = isRemoteChat(flags);
-    await runCommand(chatCommand, { ...opts, ...flags, resume: remoteResume ? flags.resume : undefined }, {
+    const flags = toChatFlags(opts);
+    await runCommand(chatCommand, opts, {
       ...domainInput({ ...opts, ...flags }), doctorArgs: explicitDoctorArgs(command, opts),
     }, commandRuntime);
   });
@@ -1064,7 +1057,6 @@ export function startDoctor(distribution: Distribution = {}): void {
     reportError(err, {
       context: "doctor main",
       summary: "fatal",
-      displayMessage: mapErrorMessage(err),
       plugin: pluginIdentity,
     });
     process.exit(1);

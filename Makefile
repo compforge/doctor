@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := build
 
-.PHONY: deps build-deps check-plugin-version bump-plugin-version fix lint-all lint-cli lint-agent lint-plugin-sdk lint-example-plugin lint-spec test-all test-cli test-agent test-plugin-sdk build build-local toolkit toolkit-all toolkit-matrix install clean
+.PHONY: deps check-plugin-version bump-plugin-version fix lint-all lint-cli lint-plugin-sdk lint-example-plugin lint-spec test-all test-cli test-plugin-sdk build build-local toolkit toolkit-all toolkit-matrix install clean
 
 ROOT_DIR := $(abspath .)
 DIST_DIR := $(ROOT_DIR)/dist
@@ -18,13 +18,6 @@ endif
 deps:
 	bun install --frozen-lockfile
 
-# build-all cross-compiles Darwin/Linux x64/arm64 and needs every OpenTUI native package.
-# Bun does not materialize newly requested optional platforms into a reused install without --force.
-build-deps: deps
-	bun install --force --frozen-lockfile --os='*' --cpu='*'
-	@test -x "$(ROOT_DIR)/cli/node_modules/node/bin/node" || \
-		bun install --force --frozen-lockfile --os='*' --cpu='*'
-
 check-plugin-version:
 	bun $(PLUGIN_VERSION_TOOL) check $(PLUGIN_ROOT)
 
@@ -36,13 +29,10 @@ fix:
 	@true
 
 lint-all:
-	$(MAKE) --no-print-directory -j$(CHECK_JOBS) lint-cli lint-agent lint-plugin-sdk lint-example-plugin
+	$(MAKE) --no-print-directory -j$(CHECK_JOBS) lint-cli lint-plugin-sdk lint-example-plugin
 
 lint-cli:
 	$(MAKE) -C cli lint
-
-lint-agent:
-	$(MAKE) -C packages/agent lint
 
 lint-plugin-sdk:
 	$(MAKE) -C packages/plugin lint
@@ -56,18 +46,15 @@ lint-spec:
 # Canonical lint/test targets belong to leaf Components. Aggregation is explicit so
 # repository-aware runners do not execute a child suite both here and in its owner.
 test-all:
-	$(MAKE) --no-print-directory -j$(CHECK_JOBS) test-cli test-agent test-plugin-sdk
+	$(MAKE) --no-print-directory -j$(CHECK_JOBS) test-cli test-plugin-sdk
 
 test-cli:
 	$(MAKE) -C cli test
 
-test-agent:
-	$(MAKE) -C packages/agent test
-
 test-plugin-sdk:
 	$(MAKE) -C packages/plugin test
 
-build: $(if $(filter true,$(BUNDLE_RUNTIME)),build-deps,deps) check-plugin-version
+build: deps check-plugin-version
 	rm -rf $(DIST_DIR)
 	@mkdir -p $(DIST_DIR)
 	$(MAKE) -C cli $(if $(filter true,$(BUNDLE_RUNTIME)),build-all,build-node) DIST_DIR=$(DIST_DIR)

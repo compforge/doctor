@@ -37,7 +37,7 @@ Node SEA 和版本嵌入。跨平台发布使用仓库根的 `make build` 或 CL
 make build
 ```
 
-Kylin 产物内嵌 Node 26，并保留全屏 Chat；宿主需 glibc 2.28+、`libatomic.so.1` 与 Node 兼容的 C++ runtime。
+Kylin 产物内嵌 Node 26，使用 Pi 终端界面；宿主需 glibc 2.28+、`libatomic.so.1` 与 Node 兼容的 C++ runtime。
 发布前应在目标机器验证产物，尤其是使用 64KB pages 的 ARM64 系统。
 
 默认内嵌运行时，接收方无需安装 Node。已有 Node >= 22.23.1 时可交付不带运行时的 bundle：
@@ -120,14 +120,8 @@ doctor plugin --format json | jq -r '.plugins[].services[].name'
 
 ### Chat 会话
 
-本地聊天默认自动保存到 `~/.doctor/sessions/`，按工作目录归档。用 `doctor chat -c` 继续最近会话，
-`doctor chat -r` 选择历史，或 `doctor chat --session <path|id>` 打开指定 JSONL。临时问答使用
-`--no-session`；Chat 中 `-c` 表示继续会话，配置文件请使用 `--config`。
+在交互终端运行 `doctor chat`。用 `-c` 继续最近会话、`-r` 选择历史，或用 `--no-session` 临时问答。
+[命令用法](docs/commands/chat.md) 和 [Chat 设计](../docs/chat.md) 说明了会话范围、模型选择与工具权限。
 
-聊天内 `/session` 查看保存路径，`/export report.html` 或 `/export report.jsonl` 导出，`/new` 新建，
-`/resume` 选择历史。远端会话使用 `doctor chat --server --resume [id]`。保存范围与恢复边界见
-[Chat 设计](../docs/chat.md#本地会话文件)。
-
-Chat 使用 Pi `AgentHarness` 自动压缩接近模型窗口的上下文，也可输入 `/compact [说明]` 手动压缩。
-原始聊天仍保留在会话文件和导出中。直接配置模型可设置 `llm.context_window` / `llm.max_tokens`；
+直接配置模型可设置 `llm.context_window` / `llm.max_tokens`；
 Plugin 模型采用目录中的 `contextLength`，未知窗口兼容按 128000 tokens 估算。

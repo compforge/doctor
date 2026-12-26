@@ -12,20 +12,20 @@ import { runCollectNetwork } from "../collect/network";
 import type { HtmlReportOptions } from "../collect/output/html";
 import { commandOutcome, defineCommand, type CommandInput } from "../command";
 import { commandOptions, type CommandHostOption } from "../command/options";
-import type { ChatFlags } from "./bootstrap";
+import type { ChatFlags } from "../chat";
 import { runDebug } from "../provision/debug";
 import { runDoctorImage } from "../provision/image";
 import { runInstall, validateInstallOptions } from "../provision/install";
 import { runResize, validateResizeOptions } from "../provision/resize";
 import { renderEvidence, writeEvidencePage } from "../report/evidence";
-import { runRepl } from "./repl";
 
 export const chatCommand = defineCommand<CommandInput & Omit<ChatFlags, CommandHostOption>, void>({
   name: "doctor chat",
   prepare: async (_context, input) => input,
-  run: async (context, input) => commandOutcome(await runRepl(
-    { ...input, ...commandOptions(context) }, await context.resolvePlugin(), context,
-  )),
+  run: async (context, input) => {
+    const { runChat } = await import("../chat");
+    return commandOutcome(await runChat({ ...input, ...commandOptions(context) }, await context.resolvePlugin(), context));
+  },
 });
 
 export type ImageInput = CommandInput & Omit<Parameters<typeof runDoctorImage>[1], CommandHostOption> & { image?: string };

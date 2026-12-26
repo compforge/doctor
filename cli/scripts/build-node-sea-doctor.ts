@@ -1,4 +1,3 @@
-import { getNodeAssets, type NodeAssetTarget } from "@opentui/core/node-assets";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,13 +44,12 @@ async function downloadNode(target: RuntimeTarget, workDir: string): Promise<str
 export async function buildNodeSeaDoctor(options: {
   entry: string;
   outfile: string;
-  target: NodeAssetTarget;
+  target: { platform: string; arch: string };
   commands?: string;
 }): Promise<void> {
   const host = runtimeTarget(process.platform, process.arch);
   const target = runtimeTarget(options.target.platform, options.target.arch);
   const define = commandSelectionDefine(options.commands ?? "all");
-  const assets = getNodeAssets(options.target);
   const outfile = resolve(options.outfile);
   const workDir = mkdtempSync(join(tmpdir(), "doctor-sea-build-"));
   try {
@@ -64,36 +62,18 @@ export async function buildNodeSeaDoctor(options: {
     });
     if (!result.success) throw new AggregateError(result.logs, "Doctor SEA bundle build failed");
 
-    // FFI and parser workers require real files. A private per-process directory avoids shared-cache
-    // races or loading another user's native library; normal exit removes the extracted assets.
-    const prelude = `
-import { mkdtempSync as seaMkdtemp, mkdirSync as seaMkdir, writeFileSync as seaWrite, rmSync as seaRemove } from "node:fs";
-import { tmpdir as seaTmpdir } from "node:os";
-import { join as seaJoin, dirname as seaDirname } from "node:path";
-import { getRawAsset as seaAsset } from "node:sea";
-const seaRoot = seaMkdtemp(seaJoin(seaTmpdir(), "doctor-opentui-"));
-process.once("exit", () => seaRemove(seaRoot, { recursive: true, force: true }));
-for (const key of ${JSON.stringify(assets.map(({ key }) => key))}) {
-  const dest = seaJoin(seaRoot, key);
-  seaMkdir(seaDirname(dest), { recursive: true });
-  seaWrite(dest, new Uint8Array(seaAsset(key)));
-}
-process.env.OTUI_ASSET_ROOT = seaRoot;
-`;
     const main = join(workDir, "sea-main.mjs");
     const bundle = readFileSync(join(workDir, "doctor.mjs"), "utf8").replace(/^#![^\n]*\n/, "");
-    writeFileSync(main, prelude + bundle);
+    writeFileSync(main, bundle);
     const config = join(workDir, "sea-config.json");
     writeFileSync(config, JSON.stringify({
       main, mainFormat: "module", executable: targetNode, output: outfile,
       disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false,
-      execArgv: ["--experimental-ffi"], execArgvExtension: "none",
-      assets: Object.fromEntries(assets.map(({ key, source }) => [key, source])),
     }));
     run(buildNode, ["--build-sea", config]);
     chmodSync(outfile, 0o755);
     if (options.target.platform === "darwin") run("codesign", ["--sign", "-", "--force", outfile]);
-    process.stdout.write(`built: ${outfile} (Node ${NODE_VERSION} SEA; ${target}; OpenTUI)\n`);
+    process.stdout.write(`built: ${outfile} (Node ${NODE_VERSION} SEA; ${target})\n`);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
@@ -110,7 +90,7 @@ if (import.meta.main) {
   if (arch !== "arm64" && arch !== "x64") throw new Error(`Unsupported Kylin architecture: ${arch}`);
   await buildNodeSeaDoctor({
     entry: argument("--entry"), outfile: argument("--outfile"),
-    target: { platform: "linux", arch, libc: "glibc" },
+    target: { platform: "linux", arch },
     commands: Bun.argv.includes("--commands") ? argument("--commands") : "all",
   });
 }

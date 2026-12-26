@@ -1,3 +1,4 @@
+import { checkChat } from "./chat";
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -28,5 +29,6 @@ test("runtime-free build runs on Node without node_modules and keeps command sel
     expect(result.stdout.toString()).toContain("--kubeconfig <path>");
     expect(result.stdout.toString()).toMatch(/^  inspect /m);
     expect(result.stdout.toString()).not.toMatch(/^  chat /m);
+    await checkChat([node, outfile]);
   } finally { rmSync(root, { recursive: true, force: true }); }
-});
+}, 45_000);

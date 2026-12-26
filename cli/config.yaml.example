@@ -10,10 +10,6 @@ default_profile: dev
 
 profiles:
   dev:
-    # doctor chat 连接的 doctor-server 地址。
-    # 省略 server 时，chat 使用本地能力；mem/trace/log/db 不依赖 server。
-    server: "https://doctor.example.com"
-
     # 只读意图声明。真正的只读边界仍由 kubeconfig 和 DB 用户权限保证。
     readonly: true
 
@@ -23,7 +19,6 @@ profiles:
 
     kube:
       # 本地 kubeconfig 文件；支持 ~ 展开。
-      # collect 命令用它访问 K8s，doctor chat 连接 server 时会上传文件内容。
       kubeconfig_path: ~/.kube/demo
 
       # 可选：doctor debug deploy 使用的通用临时诊断镜像。
@@ -36,12 +31,12 @@ profiles:
       user: doctor_readonly
       password: change-me
 
-      # 预留的 DB 地址覆盖字段；当前 v0 server 暂不消费，通常无需配置。
+      # 预留的 DB 地址覆盖字段，通常无需配置。
       # host_override: mysql-primary
       # port_override: 3306
 
     llm:
-      # 配置 server 时 provider/api_key/model 必填；endpoint 可省略。
+      # 直连模型时 provider/api_key/model 必填。使用 Plugin 模型时省略整个 llm 段。
       provider: openai
       endpoint: https://llm.example.com/v1
       api_key: sk-example

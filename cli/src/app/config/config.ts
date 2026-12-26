@@ -4,14 +4,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import type { ProfileUpload } from "../../protocol";
 import type { Config, Profile } from "./model";
 
 export const DEFAULT_PROFILE = "default";
 
 // 零配置可跑（能力阶梯第 0 级）：没有 config.yaml 也视为有一个 default profile，
 // kubeconfig 留空，由 Kubernetes 目标解析统一选择 KUBECONFIG 或 kubectl 默认路径；
-// 问答等更高能力随 profile 补齐 llm / server 自动解锁，不靠显式"模式"开关。
+// 问答等更高能力随 profile 补齐 llm 自动解锁，不靠显式"模式"开关。
 function defaultConfig(): Config {
   return {
     default_profile: DEFAULT_PROFILE,
@@ -47,7 +46,6 @@ function validateProfileShape(value: unknown, name: string): Profile {
   if (profile.readonly !== undefined && typeof profile.readonly !== "boolean") {
     throw new Error(`profile '${name}'.readonly must be a boolean`);
   }
-  optionalScalar(profile.server, "string", `profile '${name}'.server`);
   optionalScalar(profile.namespace, "string", `profile '${name}'.namespace`);
 
   const kube = optionalMap(profile.kube, `profile '${name}'.kube`);
@@ -178,10 +176,7 @@ export interface ValidationResult {
   warnings: string[];
 }
 
-export function validateProfile(
-  p: Profile,
-  options: { requireServerLlm?: boolean } = {},
-): ValidationResult {
+export function validateProfile(p: Profile): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
 
@@ -233,45 +228,7 @@ export function validateProfile(
     }
   }
 
-  // 兼容远端模式：doctor-server 裸装无默认，配置 server 时凭据必须可随 profile 上传。
-  if (p.server && options.requireServerLlm !== false) {
-    const missingLlm: string[] = [];
-    if (!p.llm?.provider) missingLlm.push("provider");
-    if (!p.llm?.api_key) missingLlm.push("api_key");
-    if (!p.llm?.model) missingLlm.push("model");
-    if (missingLlm.length) {
-      errors.push(`llm.${missingLlm.join("/")} 必填（server 端不读环境变量、不带默认）`);
-    }
-  }
-
   return { errors, warnings };
-}
-
-export function profileToUpload(p: Profile): ProfileUpload {
-  const upload: ProfileUpload = { readonly: p.readonly };
-
-  if (p.kube?.kubeconfig_path) {
-    const path = expandHome(p.kube.kubeconfig_path);
-    if (!existsSync(path)) {
-      throw new Error(`kubeconfig not found: ${p.kube.kubeconfig_path}`);
-    }
-    upload.kube = { kubeconfig: readFileSync(path, "utf8") };
-  }
-
-  if (p.db) {
-    if (!p.db.user || !p.db.password) {
-      throw new Error("db.user / db.password 必填（profile 只管 DB 身份）");
-    }
-    upload.db = {
-      user: p.db.user,
-      password: p.db.password,
-      ...(p.db.host_override ? { host_override: p.db.host_override } : {}),
-      ...(p.db.port_override ? { port_override: p.db.port_override } : {}),
-    };
-  }
-  if (p.llm) upload.llm = { ...p.llm };
-
-  return upload;
 }
 
 export function expandHome(path: string): string {

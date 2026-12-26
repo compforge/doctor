@@ -27,7 +27,6 @@ export type MetricDBProfileConfig = Omit<MetricDBOptions, "headers">;
 
 /** A validated profile selected once for one Doctor command. */
 export interface Profile {
-  server?: string;
   readonly: boolean;
   namespace?: string;
   db?: DbCredentials;
