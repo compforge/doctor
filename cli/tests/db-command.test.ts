@@ -117,9 +117,9 @@ test("discovery binds filters and sanitizes driver errors", async () => {
 });
 
 test("CLI exposes db flags and Distribution can set db defaults", () => {
-  const program = createDoctorProgram({ name: "ascli", commands: "db", commandDefaults: { db: { format: "manifest" } } });
+  const program = createDoctorProgram({ name: "samplectl", commands: "db", commandDefaults: { db: { format: "manifest" } } });
   const db = program.commands.find(command => command.name() === "db")!;
-  expect(db.helpInformation()).toContain("Usage: ascli db");
+  expect(db.helpInformation()).toContain("Usage: samplectl db");
   expect(db.helpInformation()).not.toContain("--no-interactive");
   expect(db.options.some(option => option.attributeName() === "interactive")).toBe(false);
   expect(db.helpInformation()).not.toContain("--store");

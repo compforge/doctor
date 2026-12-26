@@ -208,7 +208,7 @@ for (const format of ["manifest", "html", "bundle", "text", "json"]) test(`CLI o
   const cwd = root();
   const output = join(cwd, format === "manifest" ? "delivery" : format === "bundle" ? "report.tar.gz" : `report.${format === "text" ? "txt" : format}`);
   const child = Bun.spawn({
-    cmd: [process.execPath, "run", new URL("../src/app/entry.ts", import.meta.url).pathname,
+    cmd: [process.execPath, "run", join(import.meta.dir, "../src/app/entry.ts"),
       "trace", "--from", join(dir, "manifest.json"), "--format", format, "--output", output,
       "--config", join(cwd, "absent-config.yaml"), "--kubeconfig", join(cwd, "absent-kubeconfig"),
       "--namespace", "unused-offline-namespace"],

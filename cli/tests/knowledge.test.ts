@@ -254,7 +254,7 @@ describe("knowledge search", () => {
   });
 
   test("distribution help points AI from search to knowledge and runtime evidence", () => {
-    const program = createDoctorProgram({ name: "ascli", plugins: [plugin()] });
+    const program = createDoctorProgram({ name: "samplectl", plugins: [plugin()] });
     const command = program.commands.find(command => command.name() === "knowledge")!;
     const helpFor = (command: Command): string => {
       let output = "";
@@ -262,7 +262,7 @@ describe("knowledge search", () => {
       return output;
     };
     const help = helpFor(command);
-    expect(help).toContain('ascli knowledge search "runtime error"');
+    expect(help).toContain('samplectl knowledge search "runtime error"');
     expect(help).toContain("AI 排查路径");
     expect(help).toContain("inspect/collect");
     const search = command.commands.find(command => command.name() === "search")!;

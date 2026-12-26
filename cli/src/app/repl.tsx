@@ -4,18 +4,15 @@ import type { CommandContext } from "../command";
 
 import { runPlainRepl } from "../chat/plain-repl";
 import { Session, type ChatRestart, type RestartChat } from "../chat/session";
-import type { CliFlags } from "../protocol";
 import { mapErrorMessage } from "../protocol";
-import { bootstrap } from "./bootstrap";
-import type { DistributionManifest } from "./distribution";
+import { bootstrap, type ChatFlags } from "./bootstrap";
 import { reportError } from "./error-report";
 import { useLogger } from "../terminal/log";
 
 export async function runRepl(
-  flags: CliFlags,
+  flags: ChatFlags,
   plugin: PluginDefinition | undefined,
   commandContext: CommandContext,
-  agentCommands?: Readonly<Record<string, DistributionManifest>>,
 ): Promise<void> {
   if (!isInteractive()) {
     useLogger().error("doctor chat 仅支持交互式终端（非交互采集请用 doctor cpu / doctor mem / doctor trace）");
@@ -25,7 +22,7 @@ export async function runRepl(
 
   let nextFlags = flags;
   while (true) {
-    const restart = await runChatSession(nextFlags, plugin, commandContext, agentCommands);
+    const restart = await runChatSession(nextFlags, plugin, commandContext);
     if (!restart) return;
     nextFlags = { ...flags, continue: false, resume: undefined, session: restart.session,
       noSession: restart.session ? false : flags.noSession };
@@ -33,14 +30,13 @@ export async function runRepl(
 }
 
 async function runChatSession(
-  flags: CliFlags,
+  flags: ChatFlags,
   plugin: PluginDefinition | undefined,
   commandContext: CommandContext,
-  agentCommands?: Readonly<Record<string, DistributionManifest>>,
 ): Promise<ChatRestart | undefined> {
   let boot;
   try {
-    boot = await bootstrap(flags, plugin, commandContext, agentCommands);
+    boot = await bootstrap(flags, plugin, commandContext);
   } catch (error) {
     reportError(error, {
       context: "doctor chat/startup",

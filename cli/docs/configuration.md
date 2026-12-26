@@ -19,6 +19,12 @@ Chat 校验、Skill 目标注入和远端 kubeconfig 上传使用本次调用的
 不解释 AS 等产品的环境名。目标选择与后续访问应使用同一份有效配置，目标展示应能说明实际值及来源，
 便于使用者确认本次访问对象。
 
+### 本地 Chat 子命令
+
+会话内的 `doctor` 逐项应用子命令显式参数、Chat 启动时显式传入的公共参数、所选 profile 的配置和默认值。
+只传递 config、profile、kubeconfig、context、namespace。配置文件与 kubeconfig 参数在启动目录下转为绝对路径，
+避免 Shell 切换目录后指向其它文件。每个子命令独立解析 Plugin，见 [Chat](../../docs/chat.md)。
+
 ## Environment 与配置来源
 
 先按 `CLI kubeconfig > profile kubeconfig > KUBECONFIG > ~/.kube/config` 选定访问配置；

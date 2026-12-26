@@ -30,11 +30,6 @@ export type DistributionManifest = Omit<Distribution, "plugins"> & {
   plugins?: readonly string[];
 };
 
-/** Chat execution belongs to the Host, not to the CLI presentation. */
-export interface DoctorHostOptions {
-  agentCommands?: Readonly<Record<string, DistributionManifest>>;
-}
-
 const logLevels = new Set(["error", "warn", "info", "verbose"]);
 const fields = new Set(["name", "version", "description", "commands", "optionDefaults", "commandDefaults", "logLevel", "plugins"]);
 

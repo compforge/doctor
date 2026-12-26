@@ -78,7 +78,7 @@ test("tool completion keeps the bash command from the start event", () => {
   const patches = [
     ...mapEvent(event({
       type: "tool_start", toolCallId: "call-1", toolName: "bash",
-      args: { command: "ascli trace --biz-id example" },
+      args: { command: "doctor trace example" },
     }), context, state),
     ...mapEvent(event({
       type: "tool_end", toolCallId: "call-1", toolName: "bash",
@@ -87,7 +87,7 @@ test("tool completion keeps the bash command from the start event", () => {
   ];
   const model = applyPatches({ meta: {}, blocks: [] }, patches);
   expect(model.blocks).toMatchObject([{
-    type: "tool", status: "completed", args: { command: "ascli trace --biz-id example" }, result: "done",
+    type: "tool", status: "completed", args: { command: "doctor trace example" }, result: "done",
   }]);
 });
 
