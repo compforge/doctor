@@ -1,3 +1,4 @@
+import { traceStep, withPluginAccess } from "../command/execution-trace";
 import { useLogger } from "../terminal/log";
 import { CLEANUP_TIMEOUT_MS, disposeWithinBudget } from "../command/deadline";
 import { kubernetesClientSource, capturedResourceAccess, type KubernetesResourceReader } from "../infra/k8s/resources";
@@ -247,7 +248,7 @@ export function createPluginContext(
     command: Object.freeze({ ...options.command }),
     dependencies: options.dependencies ?? {},
     clients: {
-      get: async source => {
+      get: source => traceStep("plugin.client", { service: options.service.name }, async () => {
         signal.throwIfAborted();
         // Acquire dependencies first; finalization then closes consumers before Kubernetes transports.
         const kubernetes = options.environment.kind === "kubernetes" ? await cluster() : undefined;
@@ -257,12 +258,12 @@ export function createPluginContext(
         const phaseSignal = root === currentCommandClients() ? currentCommandSignal() : undefined;
         const legacyRead = phaseSignal && connectionDataSources(options.service).some(item =>
           (item.kind === "db" || item.kind === "redis" || item.kind === "vdb") && item.source?.clientKey === source.clientKey);
-        return clients.get({
+        return withPluginAccess(source.withAccessTracer, () => clients.get({
           clientKey: `${namespace}:${source.clientKey}`,
           createClient: (_clients, rootSignal) => source.createClient(access(legacyRead
             ? AbortSignal.any([rootSignal, phaseSignal]) : rootSignal, kubernetes)),
-        });
-      },
+        }));
+      }, undefined, signal),
     },
     onDispose: disposer => disposers.push(disposer),
     dispose,

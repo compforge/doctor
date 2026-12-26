@@ -1,3 +1,4 @@
+import { traceStep } from "./execution-trace";
 import { CLEANUP_TIMEOUT_MS, disposeWithinBudget } from "./deadline";
 import { executionDiagnostic, type ExecutionDiagnostic } from "./diagnostic";
 import { CommandAbortError, recordCommandError } from "./result";
@@ -62,7 +63,7 @@ export async function inCommandScope<T>(signal: AbortSignal, work: () => Promise
       // Invocation-owned temporary resources are released in reverse acquisition order.
       for (const dispose of [...scope.disposers].reverse()) {
         const startedAt = Date.now();
-        try { await disposeWithinBudget(dispose, deadline - Date.now()); }
+        try { await traceStep("command.cleanup", {}, () => disposeWithinBudget(dispose, deadline - Date.now())); }
         catch (error) {
           if (options.command) recordCommandError(error, options.command);
           recordExecutionFailure(error, { phase: "cleanup", target: "invocation resources", startedAt });

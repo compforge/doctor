@@ -1,3 +1,4 @@
+import { finishExecutionTrace, traceStep } from "../command/execution-trace";
 import { disposeWithinBudget } from "../command/deadline";
 import { executionDiagnostic } from "../command/diagnostic";
 import { writeOutput } from "../terminal/output";
@@ -37,7 +38,7 @@ export async function finalizeCommand<Input extends CommandInput, Output>(input:
   };
   progress("正在释放共享连接");
   const cleanupStartedAt = Date.now();
-  try { await disposeWithinBudget(() => input.context.disposeClients(), input.cleanupTimeoutMs); }
+  try { await traceStep("command.dispose", {}, () => disposeWithinBudget(() => input.context.disposeClients(), input.cleanupTimeoutMs)); }
   catch (error) {
     reportError(error, { context: input.spec.name, summary: "client cleanup failed" });
     if (code !== 130) code = 1;
@@ -45,13 +46,16 @@ export async function finalizeCommand<Input extends CommandInput, Output>(input:
       executionDiagnostic(error, { phase: "cleanup", target: "shared clients", startedAt: cleanupStartedAt })] };
   }
   // Non-reporting commands have no file output unless explicitly requested.
-  if (!result.artifacts.length && result.output === undefined && !(result.diagnostics?.length && input.spec.serialize) && input.delivery.format !== "manifest") return code;
+  if (!result.artifacts.length && result.output === undefined && !(result.diagnostics?.length && input.spec.serialize) && input.delivery.format !== "manifest") {
+    finishExecutionTrace(code === 1 ? "failed" : result.status);
+    return code;
+  }
   const directory = mkdtempSync(join(tmpdir(), "doctor-result-"));
   progress("正在整理已有证据");
-  const serialized = await SerializeContext.create(directory, input.spec, result,
+  const serialized = await traceStep("command.serialize", {}, () => SerializeContext.create(directory, input.spec, result,
     (error, command) => reportError(error, { context: command, summary: "result serialization failed" }),
     input.delivery.format?.trim() === "summary" ? "result" : "evidence",
-    input.context.pluginIdentity ? input.context.plugin : undefined);
+    input.context.pluginIdentity ? input.context.plugin : undefined), value => value.failed ? "failed" : "ok");
   if (serialized.failed && code !== 130) code = 1;
   const renderer = new RenderContext(serialized.artifacts, input.context.profile.name,
     (error, command) => reportError(error, { context: command, summary: "report render failed" }), directory);
@@ -59,8 +63,10 @@ export async function finalizeCommand<Input extends CommandInput, Output>(input:
   if (wantsReport && input.spec.render) {
     try {
       progress("正在生成报告");
-      const report = await renderer.render(input.spec, result);
-      if (report.sections.length) writeFileSync(join(directory, "report.html"), renderReportHtml(report, renderer), { mode: 0o600 });
+      await traceStep("command.render", {}, async () => {
+        const report = await renderer.render(input.spec, result);
+        if (report.sections.length) writeFileSync(join(directory, "report.html"), renderReportHtml(report, renderer), { mode: 0o600 });
+      }, () => renderer.failures.length ? "failed" : "ok");
     } catch (error) { renderer.failed(input.spec.name, error); }
   }
   if (renderer.failures.length && code !== 130) code = 1;
@@ -72,6 +78,7 @@ export async function finalizeCommand<Input extends CommandInput, Output>(input:
   });
   const serviceNavigation = input.spec.name === "doctor collect" && existsSync(serialized.path("services"));
   serialized.writeText("AGENTS.md", serviceNavigation ? renderCollectBundleAgents() : renderBundleAgents());
+  finishExecutionTrace(code === 1 ? "failed" : result.status, serialized);
   serialized.indexReports();
   const delivered = await deliverSerialized({ directory, options: input.delivery, code,
     reportName: input.spec.reportName?.(input.commandInput, result, new Date())

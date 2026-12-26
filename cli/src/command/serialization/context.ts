@@ -216,9 +216,10 @@ export class SerializeContext {
       const files = { ...manifest?.files };
       for (const entry of readdirSync(directory, { withFileTypes: true })) {
         if (entry.isDirectory()) visit(join(directory, entry.name));
-        else if (manifest && entry.isFile() && (entry.name.endsWith(".html") || entry.name === "AGENTS.md")) {
+        else if (manifest && entry.isFile() && (entry.name.endsWith(".html") || entry.name === "AGENTS.md"
+          || (directory === this.root && entry.name === "execution.jsonl"))) {
           const file = entry.name;
-          const key = file === "report.html" ? "report" : file;
+          const key = file === "report.html" ? "report" : file === "execution.jsonl" ? "executionTrace" : file;
           for (const [alias, value] of Object.entries(files)) if (value.path === file && alias !== key) delete files[alias];
           chmodSync(join(directory, file), 0o600);
           files[key] = { path: file, format: extname(file).slice(1), bytes: statSync(join(directory, file)).size };

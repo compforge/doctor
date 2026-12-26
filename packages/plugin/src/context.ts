@@ -1,4 +1,4 @@
-import type { Client, DataSource, Service } from "@compforge/harness-common";
+import type { Client, DataSource, Service, withAccessTracer } from "@compforge/harness-common";
 import type { DatabaseIdentity } from "./database";
 import type { KubernetesAccess } from "./kubernetes";
 import type { ServiceEndpoint, ServiceDataSourceDependency } from "./service";
@@ -51,6 +51,8 @@ export interface PluginClientContext {
 export interface PluginDataSource<C extends Client> extends Pick<DataSource<C>, "clientKey"> {
   /** The host additionally namespaces this key by target, configuration and declared access. */
   readonly clientKey: string;
+  /** Bind the host tracer inside an independently bundled harness-common during acquisition. */
+  readonly withAccessTracer?: typeof withAccessTracer;
   /** Resolve runtime configuration without initializing a target client. */
   resolve?(context: PluginContext): Promise<DataSource<C>>;
   createClient(context: PluginClientContext): C;

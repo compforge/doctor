@@ -1,5 +1,5 @@
 import { Transport as ManagedTransport } from "@compforge/harness-toolbox/transport";
-import { clientKey, type Client, type Identity } from "@compforge/harness-common";
+import { clientKey, withAccessTracer, type Client, type Identity } from "@compforge/harness-common";
 import { PortForwardTransport, type TcpTransport } from "@compforge/harness-toolbox/transport";
 import { serviceIdentity } from "@compforge/harness-toolbox/kubernetes/service";
 import type { PluginClientContext, PluginDataSource } from "./context";
@@ -22,7 +22,7 @@ function configuredSource<T, C extends Client>(key: string,
   resolve: (context: PluginClientContext) => Promise<T>,
   connect: (target: T, context: PluginClientContext) => Promise<{ access: C; dataSource?: Identity }>,
 ) {
-  return { clientKey: key, createClient: (context: PluginClientContext) => {
+  return { clientKey: key, withAccessTracer, createClient: (context: PluginClientContext) => {
     let target: T;
     let connection: Awaited<ReturnType<typeof connect>>;
     return {
@@ -67,7 +67,7 @@ export function vdbDataSource(key: string, resolve: (context: PluginClientContex
 
 export function redisDataSource(key: string, resolve: (context: PluginClientContext) => Promise<ServiceRedisClient["target"]>): PluginDataSource<ServiceRedisClient> {
   return {
-    clientKey: key,
+    clientKey: key, withAccessTracer,
     createClient: context => new RedisClient(() => resolve(context), new ManagedTransport(tcpTransports(context)), { signal: context.signal }),
   };
 }
@@ -86,7 +86,7 @@ export function mysqlDataSource(
   resolve: (context: PluginClientContext) => Promise<ServiceDatabaseTarget>,
 ): PluginDataSource<MysqlClient<ServiceDatabaseTarget>> {
   return {
-    clientKey: key,
+    clientKey: key, withAccessTracer,
     createClient: context => new MysqlClient(() => resolve(context), new ManagedTransport(tcpTransports(context)), { signal: context.signal, connectTimeoutMs: 10_000, queryTimeoutMs: 15_000 }),
   };
 }

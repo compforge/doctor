@@ -1,3 +1,4 @@
+import { traceStep } from "../command/execution-trace";
 import type { EvidenceGapFinding } from "./evidence-gaps";
 import { currentCommandSignal } from "../command/execution-scope";
 import type {
@@ -102,7 +103,8 @@ export async function runDiagnosis<
   // ctx 到 probe 为止。后续阶段只能从可持久化、可引用的 facts / evidence 推导。
   const observations = await runProbes(probes, ctx, facts, config, log, signal);
   const evidence = buildEvidence(observations, facts);
-  const findings = signal?.aborted ? [] : runDetectors(detectors, evidence);
+  const findings = signal?.aborted ? [] : await traceStep("collect.detect", { count: detectors.length },
+    async () => runDetectors(detectors, evidence));
   return { evidence, findings };
 }
 
