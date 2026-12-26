@@ -1,8 +1,13 @@
 import { createServer } from "node:http";
 import { ClientManager } from "@compforge/harness-common";
+import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
+import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
+import { openOpenSearchAccess } from "../src/datasource/opensearch/access";
+import { createPluginContext } from "../src/plugin/context";
+import { logService } from "./log-fixture";
 import { OpenSearchClient } from "@compforge/harness-toolbox/vectordb/opensearch";
 import { PodRelayTransport } from "@compforge/harness-toolbox/transport";
-import { sharedPodRelay } from "../src/datasource/pod-relay";
+import { podRelayProvider } from "../src/datasource/pod-relay";
 import { inCommandScope } from "../src/command/execution-scope";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
@@ -112,7 +117,7 @@ test("target connection uses the root relay and reports the selected path only a
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as { port: number }).port;
   const kube = { namespace: "test", context: "fixture" };
-  const existing = await sharedPodRelay(root, kube);
+  const existing = await root.get(podRelayProvider(kube));
   const borrowed: object[] = [];
   const relay = spyOn(PodRelayTransport.prototype, "connect").mockImplementation(function (this: object) {
     borrowed.push(this);
@@ -142,6 +147,48 @@ test("target connection uses the root relay and reports the selected path only a
     expect(dispose).toHaveBeenCalledTimes(1);
   } finally {
     await root.dispose(); relay.mockRestore(); dispose.mockRestore();
+    server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("Core OpenSearch and Plugin port-forward reuse the same Kubernetes access", async () => {
+  const root = new ClientManager();
+  const server = createServer((_request, response) => { response.end(); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const local = { host: "127.0.0.1", port: (server.address() as { port: number }).port };
+  const borrowed: KubernetesAccess[] = [];
+  const forwarded = spyOn(KubernetesAccess.prototype, "forwarding").mockImplementation(async function (this: KubernetesAccess, namespace) {
+    expect(namespace).toBe("search");
+    borrowed.push(this);
+    return { activeForwards: [], forward: async () => local };
+  });
+  const dispose = spyOn(KubernetesAccess.prototype, "dispose");
+  const kube = { namespace: "search", context: "fixture" };
+  const plugin = createPluginContext(new KubectlExecutor(kube), kube, {
+    clients: root, service: logService("example"),
+    environment: { kind: "kubernetes", name: "fixture", context: "fixture", server: "https://example.invalid" },
+    capability: { access: { kubernetes: [
+      { requirement: "required", purpose: "borrow forward", rule: { verb: "create", resource: "pods/portforward" } },
+    ] } },
+  });
+  try {
+    const search = await openOpenSearchAccess({
+      clients: root, kube, auth: {},
+      connection: { kind: "service", scheme: "http", service: { name: "example", namespace: "search", port: 9200 } },
+    });
+    await search.close();
+    expect(await plugin.infra.kubernetes.portForward({ host: "example.search.svc", port: 9200 })).toEqual(local);
+    expect(borrowed).toHaveLength(2);
+    expect(borrowed[0]).toBe(borrowed[1]);
+    await plugin.dispose();
+    expect(dispose).not.toHaveBeenCalled();
+    await root.dispose();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    await plugin.dispose();
+    await root.dispose();
+    forwarded.mockRestore();
+    dispose.mockRestore();
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });

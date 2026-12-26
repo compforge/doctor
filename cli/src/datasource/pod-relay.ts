@@ -1,19 +1,25 @@
-import { clientKey, type ClientManager } from "@compforge/harness-common";
-import { PodRelayTransport } from "@compforge/harness-toolbox/transport";
+import type { ClientManager } from "@compforge/harness-common";
+import { PodRelayTransport, type Endpoint } from "@compforge/harness-toolbox/transport";
 import type { Executor, KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
+import { raceSignal } from "race-signal";
+import { kubernetesClientSource } from "../infra/k8s/resources";
 
-/** @spec Core and Plugin clients borrow one relay per cluster/namespace; the root owns cleanup. */
-export function sharedPodRelay(
-  clients: Pick<ClientManager, "get">,
-  kube: KubectlOptions & { namespace: string },
-  executor?: Executor,
-): Promise<PodRelayTransport> {
-  const target = { kubeconfig: kube.kubeconfig, context: kube.context, namespace: kube.namespace };
-  return clients.get({
-    clientKey: clientKey("pod-relay", target),
-    createClient: (_clients, signal) => new PodRelayTransport({
-      ...target, signal, startupTimeoutMs: 10_000, connectTimeoutMs: 10_000,
-      maxConnections: 32, maxTargets: 32, maxCandidatePods: 16,
-    }, executor ? { executor } : undefined),
+/** The host sets limits; Toolbox owns the provider key, startup and cleanup. */
+export function podRelayProvider(kube: KubectlOptions & { namespace: string }, executor?: Executor) {
+  return PodRelayTransport.provider(kubernetesClientSource(kube, executor), {
+    namespace: kube.namespace, startupTimeoutMs: 10_000, connectTimeoutMs: 10_000,
+    maxConnections: 32, maxTargets: 32, maxCandidatePods: 16,
   });
+}
+
+/**
+ * @spec The borrower can stop waiting without cancelling the root-owned relay or its mapping.
+ * @see {@link cli/docs/datasource.md}
+ */
+export async function connectPodRelay(clients: Pick<ClientManager, "get">,
+  provider: ReturnType<typeof podRelayProvider>, target: Endpoint, signal?: AbortSignal): Promise<Endpoint> {
+  signal?.throwIfAborted();
+  const relay = await raceSignal(clients.get(provider), signal);
+  signal?.throwIfAborted();
+  return raceSignal(relay.connect(target), signal);
 }

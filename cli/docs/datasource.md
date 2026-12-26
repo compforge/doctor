@@ -26,6 +26,11 @@ OpenSearch 的访问装配位于 `datasource/opensearch/access.ts`：显式接�
 原始异常堆栈和清理失败转换为 Collect Evidence。连接失败是主因，清理失败单独保留；失败清理由
 根 Manager 管理时，Finalize 继续报告清理错误。
 
+Core 按目标环境组装 Toolbox 的 Pod relay provider，并在根 ClientManager 中首次需要时获取。provider
+使用 Kubernetes access 的共享身份、namespace 和 relay 配置派生自己的 key。Pod relay 借用根 Kubernetes access
+选择既有 Pod、启动中继，并按数据库地址共享端口映射。Plugin 的每次借用仍经宿主检查声明的 access。
+借用方取消时仅结束本次等待，共享 relay 继续服务其他调用方，最终由根 Command 的 Finalize 回收。
+
 使用 `PluginMysqlClient` 的数据源可以沿用同一命令内、同一 Kubernetes 环境和 namespace 下同一 MySQL
 地址的成功路由。一个客户端经 Pod relay 完成握手和鉴权后，声明了 relay 所需 access 的下一个客户端会先尝试
 该路径。可回退的连接失败仍按既有规则尝试另一条路径，成功直连后恢复初始顺序。每个客户端分别建立连接并鉴权。

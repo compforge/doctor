@@ -51,6 +51,7 @@
     "mysql2": "3.23.1",
     "node-fetch": "2.7.0",
     "node-sql-parser": "5.4.0",
+    "race-signal": "2.0.2",
     "shell-quote": "1.8.3",
     "zod": "4.4.3",
     "@earendil-works/pi-coding-agent": "1.12.0",

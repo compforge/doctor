@@ -3,7 +3,8 @@ import { DirectTransport, Transport, ServicePortForwardTransport, type Transport
 import { OpenSearchClient, type OpenSearchAuth, type OpenSearchLifecycle, type SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
 import type { KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 import type { OpenSearchService } from "../../infra/search/opensearch/k8s";
-import { sharedPodRelay } from "../pod-relay";
+import { connectPodRelay, podRelayProvider } from "../pod-relay";
+import { kubernetesClientSource } from "../../infra/k8s/resources";
 
 export type OpenSearchConnectionPlan =
   | {
@@ -92,12 +93,8 @@ class OpenSearchAccessClient implements Client {
       const hostPort = `${service.name}.${service.namespace}.svc:${service.port}`;
       this.baseUrl = connection.scheme ? `${connection.scheme}://${hostPort}` : hostPort;
       preferredScheme = connection.scheme;
-      transport = await clients.get({
-        clientKey: clientKey("service-port-forward", { ...kube, namespace: service.namespace }),
-        createClient: (_dependencies, signal) => new ServicePortForwardTransport({
-          ...kube, namespace: service.namespace, signal,
-        }),
-      });
+      const environment = kubernetesClientSource({ ...kube, namespace: service.namespace });
+      transport = await clients.get(ServicePortForwardTransport.provider(environment, service.namespace));
     } else {
       this.baseUrl = connection.endpoint;
       if (!auth.username && connection.username && connection.password) {
@@ -109,11 +106,7 @@ class OpenSearchAccessClient implements Client {
           const paths: TransportPath[] = [new DirectTransport()];
           if (connection.kind === "target" && opts.kube) paths.push({
             kind: "tcp", name: "pod-relay",
-            connect: async (endpoint, attempt) => {
-              const relay = await sharedPodRelay(dependencies, kube);
-              attempt?.signal.throwIfAborted();
-              return relay.connect(endpoint);
-            },
+            connect: (endpoint, attempt) => connectPodRelay(dependencies, podRelayProvider(kube), endpoint, attempt?.signal),
           });
           return new Transport(paths, signal);
         },
