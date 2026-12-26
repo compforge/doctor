@@ -1,4 +1,5 @@
 import type { LogCaptureOptions, LogCaptureResult, LogRecord } from "@compforge/harness-common";
+import { logTimestampNanos } from "@compforge/harness-toolbox/log";
 import { randomUUID } from "node:crypto";
 import { closeSync, openSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,6 +21,11 @@ export async function captureRecords(ctx: LogCommandContext, config: LogProbeCon
 ) {
   const path = join(ctx.bundle.dir, `.capture-${randomUUID()}`);
   const started = Date.now();
+  // @why One custom snapshot may span multiple ranges. Preserve untimed records once.
+  const ranges = config.window?.ranges;
+  const intervals = ranges && ranges.length > 1 ? ranges.map(r => ({
+    from: logTimestampNanos(r.sinceTime)!, to: logTimestampNanos(r.untilTime)!,
+  })) : undefined;
   let fd: number | undefined;
   let buffer = "";
   function flush() {
@@ -29,26 +35,35 @@ export async function captureRecords(ctx: LogCommandContext, config: LogProbeCon
     buffer = "";
   }
   let result: LogCaptureResult;
+  let verified = false;
   try {
     ctx.command.signal.throwIfAborted();
     result = await read({
       sinceTime: config.sinceTime, untilTime: config.untilTime,
       maxBytes: DEFAULT_LOG_CAPTURE_POLICY.maxBytesPerCapture, timeoutMs: DEFAULT_LOG_CAPTURE_POLICY.timeoutMs,
       onRecord(record) {
+        if (intervals && record.timestamp) {
+          const time = logTimestampNanos(record.timestamp);
+          if (time !== undefined && !intervals.some(r => r.from <= time && time <= r.to)) return;
+        }
         buffer += consume(record) + "\n";
         if (buffer.length >= 65536) flush();
       },
     });
-    if (result.captureStatus !== "unavailable") flush();
+    verified = result.captureStatus === "complete" || result.captureStatus === "partial";
+    if (verified) flush();
   } catch (error) {
+    verified = false;
     result = unavailable(error);
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
-  if (fd !== undefined && result.captureStatus === "unavailable") unlinkSync(path);
+  if (fd !== undefined && !verified) unlinkSync(path);
   return {
     captureStatus: result.captureStatus, bytesRead: result.bytesRead, reused: result.reused,
+    readStarted: result.readStarted, queueMs: result.queueMs, budgetWaitMs: result.budgetWaitMs,
+    readMs: result.readMs, timeoutStage: result.timeoutStage,
     reason: result.reason && diagnosticMessage(result.reason), durationMs: Date.now() - started,
-    rawFilePath: fd !== undefined && result.captureStatus !== "unavailable" ? path : undefined,
+    rawFilePath: fd !== undefined && verified ? path : undefined,
   };
 }

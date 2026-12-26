@@ -2,6 +2,7 @@ import { clientKey, type LogRecord } from "@compforge/harness-common";
 import { logDataSources, type ServiceLogDataSource } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import { LogCaptureSession } from "@compforge/harness-toolbox/log";
+import { diagnosticMessage } from "../../../command/diagnostic";
 import { DEFAULT_LOG_CAPTURE_POLICY } from "../../../command/log-policy";
 import { borrowServiceClient } from "../../../datasource/client";
 import { logKeys, serviceLogKeys, type LogKey } from "../correlation";
@@ -23,29 +24,35 @@ async function captureSource(ctx: LogCommandContext, config: LogProbeConfig, exe
   const sourceId = source.id;
   const start = Date.now();
   try {
-    const signal = AbortSignal.any([command.signal, AbortSignal.timeout(DEFAULT_LOG_CAPTURE_POLICY.timeoutMs)]);
+    const parent = AbortSignal.any([command.signal, command.logSignal]);
     const { client, targets } = await command.limits.logs.run(async () => {
+      const signal = AbortSignal.any([parent, AbortSignal.timeout(DEFAULT_LOG_CAPTURE_POLICY.timeoutMs)]);
       const client = await borrowServiceClient(command, { kubernetes }, executor, service, source, source);
       signal.throwIfAborted();
       const targets = await client.resolveTargets({
         identity: { ...owner.identity }, sinceTime, untilTime, signal,
         facts: config.associationFacts?.capabilityResults.flatMap(query => query.status === "collected" ? query.result.facts : []) ?? [],
       });
+      signal.throwIfAborted();
       return { client, targets };
-    }, signal);
-    signal.throwIfAborted();
+    }, parent);
+    parent.throwIfAborted();
     if (!targets.length) throw new Error("未解析到归属明确的日志实例");
     const ids = new Set(targets.map(target => target.id));
     if (ids.size !== targets.length || targets.some(target => !target.id?.trim())) throw new Error("日志实例 ID 缺失或重复");
     const session = await command.clients.get({
       clientKey: clientKey("service-log", { kubernetes, service, sourceId, client: source.clientKey }),
       createClient: (_clients, root) => new LogCaptureSession(command.limits.logs, command.limits.logBytes,
-        AbortSignal.any([root, command.runSignal])),
+        AbortSignal.any([root, command.logSignal])),
     });
     return await Promise.all(targets.map(async target => {
       const events: LogRecord[] = [];
       let firstMatchMs: number | undefined;
       const targetId = target.id;
+      if (target.skipReason) return {
+        sourceId, targetId, owner, events, durationMs: 0, captureStatus: "skipped" as const,
+        bytesRead: 0, reason: diagnosticMessage(target.skipReason),
+      };
       ctx.log(`[collect] ${service}/${sourceId}/${targetId}…`);
       const result = await captureRecords(ctx, config, options =>
         session.capture(clientKey("log-target", [owner.identity, targetId]), options, bounded => client.capture(target, bounded)),
@@ -55,7 +62,7 @@ async function captureSource(ctx: LogCommandContext, config: LogProbeConfig, exe
           if (!config.linePattern || config.linePattern.test(message)) events.push(record);
           return JSON.stringify(record);
         });
-      const verified = result.captureStatus !== "unavailable";
+      const verified = result.captureStatus === "complete" || result.captureStatus === "partial";
       return { ...result, sourceId, targetId, owner, events: verified ? events : [],
         firstMatchMs: verified ? firstMatchMs : undefined };
     }));

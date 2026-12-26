@@ -61,11 +61,13 @@ export interface LogTimeWindow extends TimeWindowOptions {
   source: "explicit" | "data" | "trace" | "default";
   windows: readonly AppliedLogWindow[];
   rejected: readonly DataWindowRejection[];
+  /** Padded disjoint intervals. sinceTime and untilTime describe their outer bounds. */
+  ranges?: readonly { sinceTime: string; untilTime: string }[];
   fallbackReason?: string;
 }
 
 /**
- * @spec Explicit ranges win; otherwise pad each business window before union, then fall back to complete traces or existing policy.
+ * @spec Explicit bounds win. Only complete coverage of all resolved traces can supersede business windows.
  * @rule A missing bound is filled independently. Conflicting or unrepresentable intervals are rejected, never swapped.
  * @see {@link ../../../docs/commands/log.md#自动采集窗口}
  */
@@ -78,15 +80,32 @@ export function selectLogTimeWindow(input: TimeWindowOptions & {
   const explicit = input.since !== undefined || input.sinceTime !== undefined || input.untilTime !== undefined;
   if (explicit) return { ...resolveLogTimeWindow(input), untilTime: input.untilTime, source: "explicit", windows: [], rejected: [] };
   const rejected = [...(input.dataWindows?.rejected.filter(item => item.bizId === input.id) ?? [])];
-  const traces = input.traceIds.map(traceId => input.traceWindows?.find(window => window.bizId === input.id && window.traceId === traceId));
-  const trace = traces.length && traces.every(window => window !== undefined)
-    ? { startMs: Math.min(...traces.map(window => window.startMs)), endMs: Math.max(...traces.map(window => window.endMs)) } : undefined;
   const padding = (contribution?: DataLogWindow): Pick<AppliedLogWindow, "timePadding" | "paddingSource"> => {
     if (input.timePadding !== undefined) return { timePadding: input.timePadding, paddingSource: "cli" };
     if (contribution?.window.timePadding !== undefined) return { timePadding: contribution.window.timePadding, paddingSource: "contribution" };
     if (input.profileTimePadding !== undefined) return { timePadding: input.profileTimePadding, paddingSource: "profile" };
     return { timePadding: DEFAULT_TIME_PADDING, paddingSource: "default" };
   };
+  const traces = [...new Set(input.traceIds)].map(traceId =>
+    input.traceWindows?.find(window => window.bizId === input.id && window.traceId === traceId));
+  const tracePadding = padding();
+  const margin = timePaddingMs(tracePadding.timePadding);
+  if (traces.length && traces.every((t): t is TraceLogWindow => t !== undefined && t.startMs <= t.endMs
+    && Number.isFinite(new Date(t.startMs - margin).getTime()) && Number.isFinite(new Date(t.endMs + margin).getTime()))) {
+    const windows: AppliedLogWindow[] = [];
+    const ranges: { sinceTime: string; untilTime: string }[] = [];
+    for (const { traceId, startMs, endMs } of traces.sort((a, b) => a.startMs - b.startMs)) {
+      const from = Math.floor(startMs), to = Math.ceil(endMs);
+      windows.push({ source: "trace", traceIds: [traceId], ...tracePadding,
+        from: new Date(from).toISOString(), to: new Date(to).toISOString(), fromSource: "trace", toSource: "trace" });
+      const last = ranges.at(-1);
+      if (last && from - margin <= Date.parse(last.untilTime)) {
+        last.untilTime = new Date(Math.max(Date.parse(last.untilTime), to + margin)).toISOString();
+      } else ranges.push({ sinceTime: new Date(from - margin).toISOString(), untilTime: new Date(to + margin).toISOString() });
+    }
+    return { source: "trace", sinceTime: ranges[0]!.sinceTime, untilTime: ranges.at(-1)!.untilTime, ranges, windows, rejected };
+  }
+
   const windows: AppliedLogWindow[] = [];
   let startMs = Infinity, endMs = -Infinity;
   const add = (window: AppliedLogWindow): boolean => {
@@ -100,20 +119,15 @@ export function selectLogTimeWindow(input: TimeWindowOptions & {
   for (const contribution of input.dataWindows?.windows ?? []) {
     if (contribution.bizId !== input.id || contribution.window.identity.value !== input.id) continue;
     const { window } = contribution;
-    const to = window.to ?? (trace ? new Date(trace.endMs).toISOString() : (input.now ?? new Date()).toISOString());
-    const from = window.from ?? (trace ? new Date(trace.startMs).toISOString() : resolveLogTimeWindow({ untilTime: to }).sinceTime!);
+    const to = window.to ?? (input.now ?? new Date()).toISOString();
+    const from = window.from ?? resolveLogTimeWindow({ untilTime: to }).sinceTime!;
     if (!add({ source: "data", contribution, from, to,
-      ...(trace && (window.from === undefined || window.to === undefined) ? { traceIds: input.traceIds } : {}),
-      fromSource: window.from !== undefined ? "data" : trace ? "trace" : "lookback",
-      toSource: window.to !== undefined ? "data" : trace ? "trace" : "collection-start",
+      fromSource: window.from !== undefined ? "data" : "lookback",
+      toSource: window.to !== undefined ? "data" : "collection-start",
       ...padding(contribution),
     })) rejected.push({ bizId: contribution.bizId, service: contribution.service, queryId: contribution.queryId,
       factIndex: contribution.factIndex, reason: "补齐或 padding 后的窗口冲突或超出可表示范围" });
   }
-  if (!windows.length && trace) add({ source: "trace", traceIds: input.traceIds,
-    from: new Date(trace.startMs).toISOString(), to: new Date(trace.endMs).toISOString(),
-    fromSource: "trace", toSource: "trace", ...padding(),
-  });
   if (windows.length) return { source: windows[0]!.source, sinceTime: new Date(startMs).toISOString(),
     untilTime: new Date(endMs).toISOString(), windows, rejected };
   return { ...resolveLogTimeWindow(input), source: "default", windows, rejected,

@@ -148,3 +148,13 @@ for (const variant of ["default", "profile", "cli"] as const) test(`log timePadd
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("merge overlapping padded traces and keep distant ranges separate", () => {
+  const traceWindows = [300, 0, 30].map((seconds, i) => ({ bizId: "a", traceId: String(i),
+    startMs: start + seconds * 1000, endMs: start + seconds * 1000 + 2000 }));
+  const window = selectLogTimeWindow({ id: "a", traceIds: ["0", "1", "2"], traceWindows, timePadding: "20s" });
+  expect(window.ranges).toEqual([
+    { sinceTime: new Date(start - 20000).toISOString(), untilTime: new Date(start + 52000).toISOString() },
+    { sinceTime: new Date(start + 280000).toISOString(), untilTime: new Date(start + 322000).toISOString() },
+  ]);
+});

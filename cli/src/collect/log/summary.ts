@@ -42,6 +42,11 @@ export function logSummary(output: LogOutput): Summary {
           ...(item.stats ? [
             { label: `${subject} · 已获得匹配事件（非错误数）`, path: [...prefix, "stats", "matchedEventCount"] },
             ...(item.stats.sourceCount ? [{ label: `${subject} · 自定义日志采集`, path: [...prefix, "stats", "sourceCount"] }] : []),
+            ...(item.stats.skippedCount ? [{ label: `${subject} · 无需采集`, path: [...prefix, "stats", "skippedCount"] }] : []),
+            ...(item.stats.plannedReadCount !== undefined ? [
+              { label: `${subject} · Pod 日志计划次数`, path: [...prefix, "stats", "plannedReadCount"] },
+              { label: `${subject} · Pod 日志实际发起次数`, path: [...prefix, "stats", "startedReadCount"] },
+            ] : []),
             { label: `${subject} · 扫描 Pod`, path: [...prefix, "stats", "scannedPodCount"] },
           ] : []),
           ...(item.reason ? [{ label: `${subject} · 原因`, path: [...prefix, "reason"] }] : []),

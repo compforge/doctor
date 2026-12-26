@@ -37,10 +37,13 @@ test("each window is padded before union; CLI, contribution, profile and default
   expect(select([contribution()]).windows[0]).toMatchObject({ timePadding: "10m", paddingSource: "default" });
 });
 
-test("single bounds use complete trace, frozen collection start or lookback anchored at the contributed end", () => {
+test("complete traces take precedence over broad or partial data windows", () => {
   const trace = { traceIds: ["t"], traceWindows: [{ bizId: "biz-a", traceId: "t", startMs: Date.parse(from), endMs: Date.parse(to) }] };
-  expect(select([contribution({ to: undefined })], trace).windows[0]).toMatchObject({ from, to: "2026-11-04T09:01:00.000Z", toSource: "trace" });
-  expect(select([contribution({ from: undefined })], trace).windows[0]).toMatchObject({ from: "2026-11-04T09:00:00.000Z", to, fromSource: "trace" });
+  const broad = contribution({ from: "2026-11-03T12:00:00Z", to: undefined });
+  expect(select([broad], trace)).toMatchObject({ source: "trace", sinceTime: "2026-11-04T08:50:00.000Z",
+    untilTime: "2026-11-04T09:11:00.000Z" });
+  expect(select([broad], { ...trace, traceIds: ["t", "absent"] }).source).toBe("data");
+  expect(select([broad], { ...trace, sinceTime: from, untilTime: to }).source).toBe("explicit");
   expect(select([contribution({ to: undefined })]).windows[0]).toMatchObject({ to: input.now.toISOString(), toSource: "collection-start" });
   expect(select([contribution({ from: undefined })]).windows[0]).toMatchObject({ from: "2026-11-04T03:01:00.000Z", fromSource: "lookback" });
 });
@@ -52,10 +55,10 @@ test("explicit ranges bypass automatic bounds and padding; unrelated IDs cannot 
   expect(() => select([contribution()], { timePadding: "bad", profileTimePadding: "1m" })).toThrow("time-padding");
 });
 
-test("conflicting completed bounds are reported and fall back to trace; overflow cannot reach transport", () => {
+test("conflicting data bounds are reported without complete traces; overflow cannot reach transport", () => {
   const trace = { traceIds: ["t"], traceWindows: [{ bizId: "biz-a", traceId: "t", startMs: Date.parse(from), endMs: Date.parse(to) }] };
-  const result = select([contribution({ from: "2026-11-04T11:00:00Z", to: undefined })], trace);
-  expect(result.source).toBe("trace");
+  const result = select([contribution({ from: "2026-11-04T11:00:00Z", to: undefined })], { ...trace, traceIds: ["missing"] });
+  expect(result.source).toBe("default");
   expect(result.rejected[0]).toMatchObject({ queryId: "query", factIndex: 0, reason: expect.stringContaining("冲突") });
   const overflow = select([contribution({ timePadding: "2400000000h" })]);
   expect(overflow.source).toBe("default");

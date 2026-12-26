@@ -253,7 +253,9 @@ Plugin 的贡献深度随 command 类型变化：业务型命令由 capability �
 
 `createClient(context)` 接收受声明权限约束的访问能力，返回实现 Harness `LogClient<T>` 的
 `ServiceLogClient<T>`。Core 先调用 `resolveTargets`，传入单个身份、当前请求的关联 Facts、
-时间窗和取消信号。每个目标的 `id` 必须稳定标识一个可公开的实例，其余字段只传给同一 Client 的
+时间窗和取消信号。每个目标的 `id` 必须稳定标识一个可公开的实例。已确认无适用日志时，
+可提供可公开的 `skipReason`，Core 记录 `skipped` 并跳过读取。身份不明、能力缺失或空目标列表
+仍代表证据缺口。其余字段只传给同一 Client 的
 `capture(target, options)`。Plugin 校验实例归属，遵守信号、超时和字节上限，按顺序通过
 `onRecord` 交付逻辑事件并报告实际读取字节数。实例已替换时返回 `unavailable`，截断时返回
 `partial`。Core 统一调度、过滤和交付，见 [Log 采集](commands/log.md)。

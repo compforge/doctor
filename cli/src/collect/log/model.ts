@@ -91,6 +91,8 @@ export interface ServiceLogObservation extends ObservationMeta {
   pods: readonly PodLogObservation[];
   sources?: readonly SourceLogObservation[];
   capture?: LogCaptureStats;
+  /** Physical reads, including previous containers and independently requested time ranges. */
+  requests?: readonly (LogCaptureResult & { pod: string; container: string; previous: boolean; rangeIndex?: number })[];
 }
 
 export type LogEvidence = Evidence<ServiceLogObservation, LogInspectionFacts>;
@@ -133,6 +135,10 @@ export interface LogCommandContext {
 
 export interface LogRenderStats extends LogCaptureStats {
   sourceCount?: number;
+  skippedCount?: number;
+  completeCount?: number;
+  plannedReadCount?: number;
+  startedReadCount?: number;
   podCount: number;
   matchedEventCount: number;
   previousContainerCount: number;

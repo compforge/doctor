@@ -18,7 +18,8 @@ doctor log <biz-id> --since 15m      # 输入 key、trace 与已解析对象关�
 带业务 ID 时，默认选择同时考虑 `request.workloads` 的归属和声明了日志源的 Service。
 `--service` 限定参与的服务。自定义源按声明的身份类型解析实例，即使该 Service 没有 Workload、
 没有匹配的 Pod 或 Pod 日志采集失败，也可独立返回结果。未取得所需身份、无法定位实例或读取失败
-会报告来源和原因。无业务 ID 或指定 `--pod`、`--container` 时只采集 Pod 日志。
+会报告来源和原因。已确认没有适用日志的目标标记为 `skipped`，保留原因，不生成采集错误。
+无业务 ID 或指定 `--pod`、`--container` 时只采集 Pod 日志。
 
 `timeline.jsonl` 中的 `sourceId`、`targetId`、`stream` 和 `sourceSequence` 表示日志源、实例、流和源序号。
 `owner` 记录 Plugin 绑定实例所依据的身份，`matches` 只记录正文中实际出现的 key。即使正文没有 ID，
@@ -79,9 +80,13 @@ Kubernetes Log API 只接受时间起点。Doctor 按容器运行时日志时间
 
 ### 自动采集窗口
 
-用户显式指定时间范围时不自动加余量。未指定时，Doctor 优先使用 Data 贡献的 `CollectWindow`，
-其次使用本轮 `collect` 已取得的完整 Trace，最后沿用 UUIDv7 / 默认回看策略。独立 `doctor log`
-不额外下载 Trace。窗口选择和默认策略见 [window.ts](../../src/collect/log/window.ts)。
+用户显式指定时间范围时不自动加余量。其它查询依次尝试本轮完整 Trace、Data 的
+`CollectWindow`、UUIDv7 或默认回看策略。独立 `doctor log` 不额外下载 Trace。
+
+同一输入的每个已解析 Trace 都有完整有效的 span 范围时，按 Trace 加余量后合并重叠区间。
+Pod 按独立区间读取，自定义源读取一次外层范围，再按各区间过滤有时间戳的记录。
+无时间戳的记录只保留一次。报告标明覆盖的时段，无法据此判断其它历史时段。
+`collection.json` 在 `params.window.ranges` 保存实际区间，`since_time` 和 `until_time` 表示最外层边界。
 
 Data 通过 `data.id` 贡献 `collect.window` RecordFact，并在 Extension 的 `provides` 中声明。
 [CollectWindow](../../../packages/plugin/src/collect-window.ts) 表达一个对象的活动范围：边界使用
@@ -91,21 +96,11 @@ RFC3339，包含端点，允许只贡献一端；两端未知时不贡献。业�
 组合命令传递先前 Data 的窗口证据；独立 Log 按 Service 声明执行共享 Inspect，查询可复用本轮 Data 的结果。
 窗口只约束时间范围，输入和已证实的关联 keys 决定匹配范围。
 
-缺失边界按如下规则补齐，再应用 padding：
+当 Trace 缺失或不完整时，Data 窗口只有起点则以采集开始时刻为终点，只有终点则从终点向前
+应用默认回看窗口。补齐后起止冲突、无效时间、不支持的窗口版本或加余量后溢出会记录忽略原因。
+有效的 Data 窗口分别加余量后取最早起点和最晚终点。没有可用贡献时回退默认策略。
 
-| Data 贡献 | 补齐规则 |
-|---|---|
-| 起止边界完整 | 直接使用 |
-| 只有起点 | 用完整 Trace 的结束时间；无可用 Trace 时用本轮采集开始时间 |
-| 只有终点 | 用完整 Trace 的开始时间；无可用 Trace 时从终点向前应用默认回看窗口 |
-| 没有可用窗口 | 完整 Trace 范围，否则默认日志策略 |
-
-同一业务 ID 对应的所有已解析 Trace 均具有完整、有效的 spans 时，Trace 范围才可参与计算，
-使用最早开始和最晚结束时间。补齐后起止冲突、无效时间、不支持的窗口版本或 padding 后溢出
-会记录忽略原因，不静默交换边界；有效兄弟窗口仍可使用。所有 Data 窗口均被忽略时，
-继续尝试完整 Trace，之后才回退默认策略。
-
-余量优先级为显式 `--time-padding`、窗口贡献、profile `log.timePadding`、默认策略。
+余量优先级为显式 `--time-padding`、Data 贡献（仅 Data 窗口）、profile `log.timePadding`、默认策略。
 每个窗口各自选定正时长余量，向前后扩展后再合并，避免一个较短余量覆盖其它活动需要的上下文。
 显式配置值无效时报错，不静默回退。
 
@@ -141,6 +136,11 @@ Pod Log API 按 kubeconfig 中 cluster 的 `server` URL 选择 HTTP 或 HTTPS。
 
 Service 是证据边界，读取计划是调度边界。Observation、Pod 失败状态和时间线按 Service 组织，
 日志流通过整个命令树共享的并发池和字节预算调度，避免逐 Service 串行等待，也避免多个 Client 放大总容量。
+整轮日志读取从首次使用日志资源起最多持续 10 分钟。获取并发槽位和字节预算后，单次读取有 60 秒。
+`diagnosis.json` 的 `requests` 和 `sources` 保留各次采集的 `queueMs`、`budgetWaitMs`、`readMs`、
+`bytesRead` 和超时阶段 `timeoutStage`。Pod 计划按容器、当前或上一次运行、时段计数。
+实际发起次数排除复用和读取前被拦截的请求。扫描 Pod 数按服务内已发起读取的 Pod 去重，
+复用原始读取的查询仍计入覆盖。来源覆盖按当前 Pod 与各自定义目标汇总。
 容量、超时与重试策略由 [log-policy.ts](../../src/command/log-policy.ts) 及其引用的共享实现维护。
 
 同一根执行内，访问目标、namespace、Pod UID、Container 实例和明确的时间范围相同，才复用原始日志源。
