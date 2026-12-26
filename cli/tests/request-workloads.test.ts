@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createServiceCatalog, type RequestWorkloadsExtension, type Workload } from "@compforge/doctor-plugin";
+import { createServiceCatalog, DoctorError, type RequestWorkloadsExtension, type Workload } from "@compforge/doctor-plugin";
 import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
 import { KubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
 import { parsePods } from "@compforge/harness-toolbox/kubernetes/pod";
@@ -25,7 +25,7 @@ for (const ids of [["a", "b", "none", "broken"], ["none"], ["broken"], ["a", "br
       id: "targets", kind: "request.workloads", access: {},
       run: async (_context, input) => {
         lookups.push(input.bizId);
-        if (input.bizId === "broken") throw new Error("association unavailable");
+        if (input.bizId === "broken") throw new DoctorError("association unavailable", { code: "lookup_unavailable" });
         return { data: input.bizId === "none" ? [] : [{ name: "runtime", service: "worker", platform: "kubernetes",
           location: { kind: "resource", resource_kind: "Pod", name: "pod-" + input.bizId } }],
           summary: { title: "Workloads", text: "request-related workloads", fields: [] } };
@@ -65,12 +65,22 @@ for (const ids of [["a", "b", "none", "broken"], ["none"], ["broken"], ["a", "br
         const artifact = context.artifacts.list().find(artifact => artifact.command === "inspect")!;
         const evidence = JSON.parse(readFileSync(join(artifact.path, "diagnosis.json"), "utf8")).evidence;
         expect(evidence.facts.serviceTargets.services.worker.workloads.runtime.podRuntime.pods[0].pod).toBe("pod-a");
+        const archived = JSON.parse(readFileSync(join(artifact.path, "collection.json"), "utf8"));
+        expect(archived.steps).toContainEqual(expect.objectContaining({ id: "request-workloads-controller/targets",
+          status: "ok", started_at: expect.any(String), observed_at: expect.any(String), duration_ms: expect.any(Number) }));
       }
       result = await logCommand.run(context, { bizIds: ids, sinceTime: "2026-11-05T00:00:00Z" });
       expect(result.output?.items.map(item => item.status)).toEqual(ids.map(id => id === "broken" ? CommandStatus.Failed : CommandStatus.Ok));
       const expected = ids.flatMap(id => id === "a" || id === "b" ? ["pod-" + id] : []);
       expect([...new Set(discovered)].sort()).toEqual(expected.sort());
       expect(lookups).toEqual(ids);
+      const batch = result.artifacts[0]!;
+      const { workloadSelections } = JSON.parse(readFileSync(join(batch.path, "diagnosis.json"), "utf8"));
+      expect(workloadSelections.map((selection: { providerRuns: unknown[] }) => selection.providerRuns)).toEqual(
+        ids.map(id => [expect.objectContaining({ service: "controller", provider: "targets",
+          startedAt: expect.any(String), observedAt: expect.any(String), durationMs: expect.any(Number),
+          ...(id === "broken" ? { status: "failed", reasonCode: "lookup_unavailable" } : { status: "ok" }),
+        })]));
       expect(captured.sort()).toEqual(expected.sort());
       for (const item of result.output!.items) {
         if (item.bizId === "none" || item.bizId === "broken") {

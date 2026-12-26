@@ -28,6 +28,7 @@ export interface StepInput {
   sourceCode?: string | number;
   command?: string[];
   reused?: boolean;
+  startedAt?: string;
   observedAt?: string;
   request?: { verb: "get" | "list"; apiVersion: string; resource: string; namespace?: string; name?: string; labelSelector?: string };
   exitCode?: number | null;
@@ -52,6 +53,7 @@ export interface StepRecord {
   source_code?: string | number;
   command?: string[];
   reused?: boolean;
+  started_at?: string;
   observed_at?: string;
   request?: { verb: "get" | "list"; apiVersion: string; resource: string; namespace?: string; name?: string; labelSelector?: string };
   exit_code?: number | null;
@@ -159,6 +161,7 @@ export class EvidenceBundle {
       command: input.command,
       request: input.request,
       reused: input.reused,
+      started_at: input.startedAt,
       observed_at: input.observedAt,
       exit_code: input.exitCode,
       duration_ms: input.durationMs,
