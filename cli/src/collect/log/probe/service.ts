@@ -4,6 +4,7 @@ import { PodLogDataSource } from "@compforge/harness-toolbox/kubernetes/pod/log/
 import type { LogCaptureResult as Capture } from "@compforge/harness-common";
 import { kubernetesClientSource } from "../../../infra/k8s/resources";
 import { captureRecords, unavailable } from "./capture";
+import { correlateLogs, needsCorrelation, type LogCorrelations } from "./correlate";
 import { captureServiceSources } from "./sources";
 import type {
   LogCommandContext,
@@ -151,10 +152,10 @@ export function makeLogProbe(
         }
         return [...selected.values()];
       });
-      const [captures, sources] = await Promise.all([
-        captureLogPlan(ctx, config, plan, executor),
-        captureServiceSources(ctx, config, executor),
-      ]);
+      const fallback = needsCorrelation(ctx, config);
+      const reads = captureLogPlan(ctx, config, plan, executor);
+      const correlations: LogCorrelations = fallback ? await correlateLogs(ctx, config, await reads) : new Map();
+      const [captures, sources] = await Promise.all([reads, captureServiceSources(ctx, config, executor, correlations)]);
       const currentByTarget = new Map<string, LogCaptureResult[]>();
       const previousByTarget = new Map<string, PreviousContainerLogObservation[]>();
       for (const captured of captures) {
@@ -179,6 +180,7 @@ export function makeLogProbe(
           kind: "service-log" as const,
           schemaVersion: 2,
           sources: sources.get(service),
+          correlation: correlations.get(service),
           producer: { origin: "core" as const, id: "service-logs" },
           service,
           capture: {

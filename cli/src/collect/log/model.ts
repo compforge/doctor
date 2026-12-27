@@ -90,6 +90,7 @@ export interface ServiceLogObservation extends ObservationMeta {
   service: string;
   pods: readonly PodLogObservation[];
   sources?: readonly SourceLogObservation[];
+  correlation?: import("@compforge/doctor-plugin").LogCorrelation;
   capture?: LogCaptureStats;
   /** Physical reads, including previous containers and independently requested time ranges. */
   requests?: readonly (LogCaptureResult & { pod: string; container: string; previous: boolean; rangeIndex?: number })[];

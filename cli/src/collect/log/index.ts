@@ -378,7 +378,7 @@ export async function runCollectLog(
     const status = collected?.result.status ?? (commandContext.signal.aborted ? CommandStatus.Cancelled : CommandStatus.Failed);
     const reason = collected?.result.reason ?? (!collected ? "日志请求未完成" : undefined);
     items.push({ bizId, status, artifacts: collected ? [collected.artifact] : [], ...(reason ? { reason } : {}),
-      ...(collected ? { stats: collected.result.stats, missingEvidence: collected.result.missingEvidence, resolutionGaps: collected.result.resolutionGaps } : {}) });
+      ...(collected ? { stats: collected.result.stats, recoveredTraces: collected.result.recoveredTraces, missingEvidence: collected.result.missingEvidence, resolutionGaps: collected.result.resolutionGaps } : {}) });
   });
   writeFileSync(join(staging, "diagnosis.json"), JSON.stringify({
     workloadSelections: prepared.selections.map((selection, index) => ({ bizId: requestIds[index], ...selection })),
@@ -397,6 +397,7 @@ interface LogItemResult {
   stats?: LogRenderStats;
   missingEvidence?: readonly string[];
   resolutionGaps?: readonly string[];
+  recoveredTraces?: readonly ResolvedPluginTraceId[];
 }
 
 /** Share Pod discovery across the batch. Every source uses the root log budget. */
@@ -499,8 +500,18 @@ async function writeLogEvidence(ctx: LogCommandContext, diagnosis: LogDiagnosis,
         : ["unavailable" as const];
     }),
   ]);
+  const recoveredTraces: ResolvedPluginTraceId[] = [];
+  for (const { service, correlation } of diagnosis.evidence.observations) {
+    for (const traceId of correlation?.traceIds ?? []) {
+      if (config.bizId && !recoveredTraces.some(trace => trace.traceId === traceId)) {
+        recoveredTraces.push({ bizId: config.bizId, traceId, service, resolvedAs: "pod-log" });
+      }
+    }
+  }
+  const hasGaps = config.resolutionGaps?.length || diagnosis.evidence.observations.some(item => item.correlation?.gaps?.length);
   return {
-    status: config.resolutionGaps?.length && collectCommandOutcome(outcome).status === CommandStatus.Ok ? CommandStatus.Partial : collectCommandOutcome(outcome).status,
+    ...(recoveredTraces.length ? { recoveredTraces } : {}),
+    status: hasGaps && collectCommandOutcome(outcome).status === CommandStatus.Ok ? CommandStatus.Partial : collectCommandOutcome(outcome).status,
     // Project the already captured evidence; zero matches cannot stand in for a failed read.
     stats: rendered.stats,
     missingEvidence: [...new Set([...gapMessages(diagnosis.findings), ...(config.resolutionGaps ?? [])])],
@@ -515,6 +526,7 @@ export interface LogOutput {
   readonly items: readonly {
     bizId?: string; status: CommandStatus; reason?: string;
     stats?: LogRenderStats;
+    recoveredTraces?: readonly ResolvedPluginTraceId[];
     missingEvidence?: readonly string[];
     /** Data acquisition gaps limit object correlation independently of Pod log capture. */
     resolutionGaps?: readonly string[];
