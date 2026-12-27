@@ -4,6 +4,7 @@ import { OpenSearchClient, type OpenSearchAuth, type OpenSearchLifecycle, type S
 import type { KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 import type { OpenSearchService } from "../../infra/search/opensearch/k8s";
 import { connectPodRelay, podRelayProvider } from "../pod-relay";
+import { bindEffectiveKubernetesContext } from "../../infra/k8s/environment";
 import { kubernetesClientSource } from "../../infra/k8s/resources";
 
 export type OpenSearchConnectionPlan =
@@ -93,7 +94,8 @@ class OpenSearchAccessClient implements Client {
       const hostPort = `${service.name}.${service.namespace}.svc:${service.port}`;
       this.baseUrl = connection.scheme ? `${connection.scheme}://${hostPort}` : hostPort;
       preferredScheme = connection.scheme;
-      const environment = kubernetesClientSource({ ...kube, namespace: service.namespace });
+      const target = await bindEffectiveKubernetesContext({ ...kube, namespace: service.namespace }, this.signal);
+      const environment = kubernetesClientSource(target);
       transport = await clients.get(ServicePortForwardTransport.provider(environment, service.namespace));
     } else {
       this.baseUrl = connection.endpoint;
@@ -106,7 +108,11 @@ class OpenSearchAccessClient implements Client {
           const paths: TransportPath[] = [new DirectTransport()];
           if (connection.kind === "target" && opts.kube) paths.push({
             kind: "tcp", name: "pod-relay",
-            connect: (endpoint, attempt) => connectPodRelay(dependencies, podRelayProvider(kube), endpoint, attempt?.signal),
+            connect: async (endpoint, attempt) => {
+              const attemptSignal = attempt?.signal ?? signal;
+              const target = await bindEffectiveKubernetesContext(kube, attemptSignal);
+              return connectPodRelay(dependencies, podRelayProvider(target), endpoint, attemptSignal);
+            },
           });
           return new Transport(paths, signal);
         },

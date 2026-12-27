@@ -1,6 +1,7 @@
 import { clientKey, type Environment } from "@compforge/harness-common";
-import type { Executor, KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
+import { KubectlExecutor, type Executor, type KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 import { currentCommandSignal } from "../../command/execution-scope";
+import { traceStep } from "../../command/execution-trace";
 
 export interface ResolvedKubernetesEnvironment extends Environment {
   readonly kind: "kubernetes";
@@ -36,4 +37,14 @@ export function resolveKubernetesEnvironment(executor: Executor, signal = curren
 /** Freeze implicit current-context for every subsequent client using this environment. */
 export function bindKubernetesEnvironment<T extends KubectlOptions>(kube: T, environment: ResolvedKubernetesEnvironment): T {
   return { ...kube, context: environment.context };
+}
+
+/** @spec Resolve an implicit context before deriving a shared Kubernetes access key. */
+export async function bindEffectiveKubernetesContext<T extends KubectlOptions>(kube: T, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
+  if (kube.context) return kube;
+  const executor = new KubectlExecutor(kube);
+  const environment = await traceStep("kubernetes.context.resolve", {}, () => resolveKubernetesEnvironment(executor, signal));
+  signal?.throwIfAborted();
+  return bindKubernetesEnvironment(kube, environment);
 }

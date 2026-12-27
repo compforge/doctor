@@ -30,6 +30,8 @@ Core 按目标环境组装 Toolbox 的 Pod relay provider，并在根 ClientMana
 使用 Kubernetes access 的共享身份、namespace 和 relay 配置派生自己的 key。Pod relay 借用根 Kubernetes access
 选择既有 Pod、启动中继，并按数据库地址共享端口映射。Plugin 的每次借用仍经宿主检查声明的 access。
 借用方取消时仅结束本次等待，共享 relay 继续服务其他调用方，最终由根 Command 的 Finalize 回收。
+OpenSearch 选择 Service 转发或回退到 Pod relay 时，先解析隐式 Kubernetes context，再按有效 context 借用访问资源。
+Core 和 Plugin 对同一 kubeconfig、context 与 namespace 共用访问客户端。直连 OpenSearch 仅使用协议客户端。
 
 使用 `PluginMysqlClient` 的数据源可以沿用同一命令内、同一 Kubernetes 环境和 namespace 下同一 MySQL
 地址的成功路由。一个客户端经 Pod relay 完成握手和鉴权后，声明了 relay 所需 access 的下一个客户端会先尝试

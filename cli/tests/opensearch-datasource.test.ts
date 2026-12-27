@@ -28,7 +28,7 @@ test("service access preserves logical identity and shares transport across shor
   try {
     for (let i = 0; i < 2; i++) {
       const access = await openOpenSearchAccess({ connection: { kind: "service", scheme: "http",
-        service: { name: "os", namespace: "search", port: 9200 } }, kube: { namespace: "app" }, auth: {}, clients: root });
+        service: { name: "os", namespace: "search", port: 9200 } }, kube: { namespace: "app", context: "fixture" }, auth: {}, clients: root });
       expect(access.baseUrl).toBe("http://os.search.svc:9200");
       expect(await access.search.count("spans", {})).toBe(3);
       await access.close();
