@@ -8,6 +8,7 @@ import { logService } from "./log-fixture";
 import { OpenSearchClient } from "@compforge/harness-toolbox/vectordb/opensearch";
 import { PodRelayTransport } from "@compforge/harness-toolbox/transport";
 import { podRelayProvider } from "../src/datasource/pod-relay";
+import { KUBERNETES_IDENTITY_ARGS } from "../src/infra/k8s/environment";
 import { inCommandScope } from "../src/command/execution-scope";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
@@ -118,6 +119,10 @@ test("target connection uses the root relay and reports the selected path only a
   const port = (server.address() as { port: number }).port;
   const kube = { namespace: "test", context: "fixture" };
   const existing = await root.get(podRelayProvider(kube));
+  const currentContext = spyOn(KubectlExecutor.prototype, "run").mockImplementation(async args => {
+    expect(args).toEqual(KUBERNETES_IDENTITY_ARGS);
+    return result(args, "fixture\nhttps://example.invalid\n");
+  });
   const borrowed: object[] = [];
   const relay = spyOn(PodRelayTransport.prototype, "connect").mockImplementation(function (this: object) {
     borrowed.push(this);
@@ -129,7 +134,7 @@ test("target connection uses the root relay and reports the selected path only a
     await inCommandScope(new AbortController().signal, async () => {
       const prepared = await prepareOpenSearchAccess({ connection: {
         kind: "target", endpoint: "http://search.invalid:9200", username: "reader", password: "secret",
-      }, kube, auth: {} }, line => logs.push(line));
+      }, kube: { namespace: kube.namespace }, auth: {} }, line => logs.push(line));
       expect(prepared.failure).toBeUndefined();
       expect(prepared.channel).toBe("Pod relay（test）");
       expect(prepared.baseUrl).toBe("http://search.invalid:9200");
@@ -139,6 +144,7 @@ test("target connection uses the root relay and reports the selected path only a
       });
       expect(probes).toBe(1);
       expect(borrowed).toEqual([existing]);
+      expect(currentContext).toHaveBeenCalledTimes(1);
       expect(logs.join("\n")).not.toContain("secret");
       await prepared.close();
       expect(dispose).not.toHaveBeenCalled();
@@ -146,12 +152,13 @@ test("target connection uses the root relay and reports the selected path only a
     await root.dispose();
     expect(dispose).toHaveBeenCalledTimes(1);
   } finally {
-    await root.dispose(); relay.mockRestore(); dispose.mockRestore();
+    await root.dispose(); relay.mockRestore(); dispose.mockRestore(); currentContext.mockRestore();
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
 
-test("Core OpenSearch and Plugin port-forward reuse the same Kubernetes access", async () => {
+// @case An implicit current context and the equivalent explicit context share one access client.
+test("Core OpenSearch implicit context shares Kubernetes access with Plugin port-forward", async () => {
   const root = new ClientManager();
   const server = createServer((_request, response) => { response.end(); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -171,15 +178,20 @@ test("Core OpenSearch and Plugin port-forward reuse the same Kubernetes access",
       { requirement: "required", purpose: "borrow forward", rule: { verb: "create", resource: "pods/portforward" } },
     ] } },
   });
+  const currentContext = spyOn(KubectlExecutor.prototype, "run").mockImplementation(async args => {
+    expect(args).toEqual(KUBERNETES_IDENTITY_ARGS);
+    return result(args, "fixture\nhttps://example.invalid\n");
+  });
   try {
     const search = await openOpenSearchAccess({
-      clients: root, kube, auth: {},
+      clients: root, kube: { namespace: "search" }, auth: {},
       connection: { kind: "service", scheme: "http", service: { name: "example", namespace: "search", port: 9200 } },
     });
     await search.close();
     expect(await plugin.infra.kubernetes.portForward({ host: "example.search.svc", port: 9200 })).toEqual(local);
     expect(borrowed).toHaveLength(2);
     expect(borrowed[0]).toBe(borrowed[1]);
+    expect(currentContext).toHaveBeenCalledTimes(1);
     await plugin.dispose();
     expect(dispose).not.toHaveBeenCalled();
     await root.dispose();
@@ -188,6 +200,7 @@ test("Core OpenSearch and Plugin port-forward reuse the same Kubernetes access",
     await plugin.dispose();
     await root.dispose();
     forwarded.mockRestore();
+    currentContext.mockRestore();
     dispose.mockRestore();
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
   }
@@ -214,7 +227,7 @@ test("local target preparation releases its relay when closed", async () => {
   const dispose = spyOn(PodRelayTransport.prototype, "dispose");
   try {
     const prepared = await prepareOpenSearchAccess({
-      connection: { kind: "target", endpoint: "http://search.invalid:9200" }, kube: { namespace: "test" }, auth: {},
+      connection: { kind: "target", endpoint: "http://search.invalid:9200" }, kube: { namespace: "test", context: "fixture" }, auth: {},
     }, () => {});
     expect(prepared.failure).toBeUndefined();
     await prepared.close(); await prepared.close();
