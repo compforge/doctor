@@ -40,3 +40,22 @@ export interface ServiceLogDataSource<T extends ServiceLogTarget = ServiceLogTar
 export function isLogDataSource(value: unknown): value is ServiceLogDataSource {
   return !!value && typeof value === "object" && "kind" in value && value.kind === "log";
 }
+
+/** A single proven owner for a selected Service source. Evidence must be safe to archive. */
+export interface LogOwnerEvidence {
+  readonly service: string;
+  readonly identity: Identity;
+  readonly facts: ServiceInspectResult["facts"];
+}
+
+export interface LogCorrelation {
+  readonly traceIds?: readonly string[];
+  readonly owners?: readonly LogOwnerEvidence[];
+  readonly gaps?: readonly string[];
+}
+
+/** @spec Read only the current request window. Do not infer ownership from a shared workload alone. */
+export type ServiceLogCorrelator = (input: {
+  readonly bizId: string;
+  readonly records: AsyncIterable<{ pod: string; container: string; message: string }>;
+}) => Promise<LogCorrelation>;

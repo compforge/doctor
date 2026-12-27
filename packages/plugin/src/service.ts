@@ -368,6 +368,8 @@ export interface ServiceDefinition extends Omit<Service, "environment" | "compon
    * --errors-only filtering. Invalid regex fails the log command explicitly at pattern build.
    */
   logs?: {
+    /** Pure, request-scoped fallback over this Service's verified Pod logs. */
+    correlate?: import("./log").ServiceLogCorrelator;
     errorPatterns?: readonly string[];
     /** Directed identity edges from data.id that may correlate this Service's logs.
      * Omit reverse edges through shared resources to avoid selecting sibling requests.

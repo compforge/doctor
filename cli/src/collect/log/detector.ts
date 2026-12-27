@@ -17,11 +17,13 @@ export function buildLogEvidence(
 export function detectLogEvidenceGaps(
   evidence: LogEvidence,
 ): EvidenceGapFinding[] {
-  const sourceGaps = evidence.observations.flatMap(item => (item.sources ?? []).flatMap((source, index) => {
+  const correlationGaps = evidence.observations.flatMap(item =>
+    evidenceGaps(`log:correlation:${item.service}`, item.correlation?.gaps ?? [], evidence));
+  const sourceGaps = correlationGaps.concat(evidence.observations.flatMap(item => (item.sources ?? []).flatMap((source, index) => {
     if (source.captureStatus === "complete" || source.captureStatus === "skipped") return [];
     const label = [item.service, source.sourceId, source.targetId].filter(Boolean).join("/");
     return evidenceGaps(`log:source:${item.service}:${index}`, [`${label} ${source.captureStatus}：${source.reason ?? "日志覆盖不完整"}`], evidence);
-  }));
+  })));
   if (evidence.facts.runtime.status !== "collected") {
     return [...sourceGaps, ...evidenceGaps("log:runtime", [evidence.facts.runtime.reason], evidence)];
   }

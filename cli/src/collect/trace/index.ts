@@ -62,6 +62,8 @@ export function traceStoreCandidates(plugin: PluginDefinition): ServiceDataSourc
 }
 
 export interface CollectTraceCliOpts {
+  /** Collect-only evidence from the same invocation. Never repeat provider discovery for these IDs. */
+  recoveredTraces?: readonly ResolvedPluginTraceId[];
   /** 由 Plugin trace.resolve 解释的不透明 ID，可为业务 ID 或规范 trace ID。 */
   bizIds: readonly string[];
   from?: string;
@@ -289,6 +291,8 @@ export async function runCollectTrace(
       }, plugin!, runtime!.executor);
       traces = resolved.traces;
       truncated = resolved.truncated;
+    } else if (opts.recoveredTraces) {
+      traces = opts.recoveredTraces.filter(trace => bizIds.includes(trace.bizId));
     } else {
       traces = await resolvePluginTraceIds({
       bizIds,

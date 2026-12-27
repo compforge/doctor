@@ -2,6 +2,7 @@ import { SerializeContext } from "../src/command/serialization/context";
 import { inspectExtension } from "../../packages/plugin/tests/extension-fixture";
 import { dataCommand } from "../src/collect/data/command";
 import { inspectCommand } from "../src/collect/inspect/command";
+import { traceCommand } from "../src/collect/trace/command";
 import { logCommand } from "../src/collect/log/command";
 import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
 import { expect, spyOn, test } from "bun:test";
@@ -352,4 +353,32 @@ test("collect freezes one explicit interval for Inspect, Data and Log", async ()
     for (const input of calls) expect(input).toMatchObject({ since: undefined, sinceTime: "2026-10-10T08:00:00.000Z", untilTime: "2026-10-10T10:00:00Z" });
     for (const artifact of result.artifacts) rmSync(dirname(artifact.path), { recursive: true, force: true });
   } finally { mocks.forEach(mock => mock.mockRestore()); await context.disposeClients(); }
+});
+
+test("collect supplements only unresolved inputs once, retaining the first trace failure", async () => {
+  const api = dataLogPlugin.services.services[0]!;
+  const plugin = { ...dataLogPlugin, services: createServiceCatalog([{ ...api, extensions: [
+    { id: "lookup", kind: "trace.resolve", access: {}, run: async () => ({ data: [], summary: { title: "Lookup", fields: [] } }) },
+  ] }]) };
+  const context = new CommandContext({}, undefined, { plugin });
+  const fallback = (bizId: string) => ({ bizId, service: "api", resolvedAs: "pod-log", traceId: "log-" + bizId });
+  const trace = spyOn(traceCommand, "run").mockImplementation(async (_ctx, input) => ({
+    status: input.recoveredTraces ? CommandStatus.Ok : CommandStatus.Partial, artifacts: [],
+    output: { items: input.bizIds.map(bizId => ({
+      bizId, artifacts: [], status: CommandStatus.Ok, traceIds: bizId === "known" ? ["original"] : [],
+    })) },
+  }));
+  const log = spyOn(logCommand, "run").mockImplementation(async (_ctx, input) => ({
+    status: CommandStatus.Partial, artifacts: [], output: { items: input.bizIds.map(bizId => ({
+      bizId, status: CommandStatus.Partial, artifacts: [], recoveredTraces: [fallback(bizId)],
+    })) },
+  }));
+  try {
+    const result = await createCollectCommand().run(context, { kinds: ["trace", "log"], bizIds: ["known", "missing"] });
+    expect(result.output?.steps.map(item => item.kind)).toEqual(["trace", "log", "trace"]);
+    expect(trace).toHaveBeenCalledTimes(2);
+    expect(trace.mock.calls[1]![1]).toMatchObject({ bizIds: ["missing"], recoveredTraces: [fallback("missing")] });
+    expect(result.status).toBe(CommandStatus.Partial);
+    for (const artifact of result.artifacts) rmSync(dirname(artifact.path), { recursive: true, force: true });
+  } finally { trace.mockRestore(); log.mockRestore(); await context.disposeClients(); }
 });

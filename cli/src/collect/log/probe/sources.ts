@@ -1,5 +1,6 @@
 import { clientKey, type LogRecord } from "@compforge/harness-common";
-import { logDataSources, type ServiceLogDataSource } from "@compforge/doctor-plugin";
+import type { LogCorrelations } from "./correlate";
+import { logDataSources, type LogOwnerEvidence, type ServiceLogDataSource } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import { LogCaptureSession } from "@compforge/harness-toolbox/log";
 import { diagnosticMessage } from "../../../command/diagnostic";
@@ -17,7 +18,7 @@ type SourceCapture = SourceLogObservation & { rawFilePath?: string };
  * @see {@link ../../../../docs/commands/log.md}
  */
 async function captureSource(ctx: LogCommandContext, config: LogProbeConfig, executor: Executor,
-  service: string, source: ServiceLogDataSource, owner: LogKey): Promise<SourceCapture[]> {
+  service: string, source: ServiceLogDataSource, owner: LogKey, evidence?: LogOwnerEvidence): Promise<SourceCapture[]> {
   const { command } = ctx;
   const { namespace, kubeconfig, context, sinceTime, untilTime } = config;
   const kubernetes = { namespace, kubeconfig, context };
@@ -31,7 +32,7 @@ async function captureSource(ctx: LogCommandContext, config: LogProbeConfig, exe
       signal.throwIfAborted();
       const targets = await client.resolveTargets({
         identity: { ...owner.identity }, sinceTime, untilTime, signal,
-        facts: config.associationFacts?.capabilityResults.flatMap(query => query.status === "collected" ? query.result.facts : []) ?? [],
+        facts: evidence?.facts ?? config.associationFacts?.capabilityResults.flatMap(query => query.status === "collected" ? query.result.facts : []) ?? [],
       });
       signal.throwIfAborted();
       return { client, targets };
@@ -71,7 +72,8 @@ async function captureSource(ctx: LogCommandContext, config: LogProbeConfig, exe
   }
 }
 
-export async function captureServiceSources(ctx: LogCommandContext, config: LogProbeConfig, executor: Executor) {
+export async function captureServiceSources(ctx: LogCommandContext, config: LogProbeConfig, executor: Executor,
+  correlations: LogCorrelations = new Map()) {
   const results = new Map<string, SourceLogObservation[]>();
   if (!config.bizId || config.pod || config.container || !config.sourceIds) return results;
   for (const service of config.services) {
@@ -81,8 +83,18 @@ export async function captureServiceSources(ctx: LogCommandContext, config: LogP
     for (const source of sources) {
       if (!config.sourceIds[service]?.includes(source.id)) continue;
       const owners = keys.filter(key => key.identity.kind === source.identityKind);
-      if (!owners.length) captures.push({ sourceId: source.id, events: [], durationMs: 0,
-        ...unavailable(`未取得 ${source.identityKind}，未读取日志`) });
+      if (!owners.length) {
+        const matches = [...correlations].flatMap(([provider, result]) => (result.owners ?? [])
+          .filter(entry => entry.service === service && entry.identity.kind === source.identityKind && entry.identity.value.trim())
+          .map(entry => ({ provider, entry })));
+        if (matches.length === 1) {
+          const { provider, entry } = matches[0]!;
+          captures.push(...await captureSource(ctx, config, executor, service, source, {
+            kind: "related-object", service, identity: entry.identity, resolution: { service: provider, resolvedAs: "pod-log" },
+          }, entry));
+        } else captures.push({ sourceId: source.id, events: [], durationMs: 0,
+          ...unavailable(matches.length ? `${source.identityKind} 日志关联冲突` : `未取得 ${source.identityKind}，未读取日志`) });
+      }
       for (const owner of owners) captures.push(...await captureSource(ctx, config, executor, service, source, owner));
     }
     if (captures.length) results.set(service, captures.map(({ rawFilePath, ...item }, index) => {

@@ -1,3 +1,4 @@
+import type { ResolvedPluginTraceId } from "../plugin/trace-id";
 import { writeServiceNavigation } from "./service-navigation";
 import { summaryText } from "../command/summary";
 import { freezeTimeWindow, resolveTimeWindow } from "./time-window";
@@ -229,14 +230,16 @@ function inspectServiceNames(plugin: PluginDefinition): string[] {
   return plugin.services.services.map((service) => service.name);
 }
 
-function collectDelegate(input: CollectInput, context: CommandContext): CollectDelegate {
+function collectDelegate(input: CollectInput, context: CommandContext) {
   const plugin = context.plugin;
   let logWindows: readonly TraceLogWindow[] = [];
   let dataWindows: DataLogWindows | undefined;
   const collectionStartedAt = new Date().toISOString();
   const common = { namespace: input.namespace };
   const time = { since: input.since, sinceTime: input.sinceTime, untilTime: input.untilTime };
-  return (kind, bizId) => {
+  let unresolved = new Set<string>();
+  let recovered: readonly ResolvedPluginTraceId[] = [];
+  const invoke: CollectDelegate = (kind, bizId) => {
     switch (kind) {
       case "inspect": return inspectCommand.run(context, createInspectInput({
         ...common, ...time, bizId, services: inspectServiceNames(plugin),
@@ -249,6 +252,7 @@ function collectDelegate(input: CollectInput, context: CommandContext): CollectD
         ...common, ...time, bizIds: input.bizIds, services: dataServiceNames(plugin),
       }).then(result => { dataWindows = dataLogWindows(result.output); return result; });
       case "trace": return traceCommand.run(context, { ...common, bizIds: input.bizIds }).then(result => {
+        unresolved = new Set(result.output?.items.filter(item => !item.traceIds.length).map(item => item.bizId));
         if (!input.since && !input.sinceTime && !input.untilTime) logWindows = traceLogWindows(result.output);
         return result;
       });
@@ -258,9 +262,14 @@ function collectDelegate(input: CollectInput, context: CommandContext): CollectD
         // Capability availability is broader than the Plugin's default collection scope.
         automaticServices: true,
         since: input.since, sinceTime: input.sinceTime, untilTime: input.untilTime, itemConcurrency: input.itemConcurrency,
+      }).then(result => {
+        recovered = result.output?.items.flatMap(item => item.recoveredTraces ?? []) ?? [];
+        return result;
       });
     }
   };
+  // Both steps must have run. Preserve the first attempt and never re-query IDs that already resolved.
+  return { invoke, supplement: () => recovered.filter(trace => unresolved.has(trace.bizId)) };
 }
 
 /** A collect step runs only when the selected Plugin declares its required capabilities. */
@@ -366,13 +375,23 @@ export function createCollectCommand(delegate?: CollectDelegate) {
     },
     run: async (context, { input, skipped }) => {
       const startedAt = new Date().toISOString();
-      const invoke = delegate ?? collectDelegate(input, context);
+      const commands = collectDelegate(input, context);
+      const invoke = delegate ?? commands.invoke;
       const results = await runCollectDelegates(input.kinds, async (kind, bizId) => {
         context.signal.throwIfAborted();
         const result = await invoke(kind, bizId);
         context.artifacts.add(result.artifacts);
         return result;
       }, context.plugin.services.extensions("request.workloads").length ? input.bizIds : [], skipped);
+      const recoveredTraces = commands.supplement();
+      if (recoveredTraces.length && !context.signal.aborted && results.every(step =>
+        "skipped" in step || step.result.status !== CommandStatus.Cancelled)) {
+        const bizIds = [...new Set(recoveredTraces.map(trace => trace.bizId))];
+        useLogger("collect").info(`从 Pod 日志补采 ${recoveredTraces.length} 条 Trace`);
+        const result = await traceCommand.run(context, { namespace: input.namespace, bizIds, recoveredTraces });
+        context.artifacts.add(result.artifacts);
+        results.push({ kind: "trace", result });
+      }
       registerCollectManifest({
         opts: input, plugin: context.plugin, results, commandContext: context,
         startedAt, finishedAt: new Date().toISOString(),
