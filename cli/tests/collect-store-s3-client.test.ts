@@ -1,7 +1,7 @@
 import type { HttpClient } from "@compforge/harness-toolbox/http";
 import { makeS3ProviderInspect } from "../src/collect/store/s3/fact/inspect";
 import type { ServiceS3DataSource } from "@compforge/doctor-plugin";
-import { clientKey } from "@compforge/harness-toolbox/datasource";
+import { kubernetesClientSource } from "../src/infra/k8s/resources";
 import { ServicePortForwardTransport } from "@compforge/harness-toolbox/transport";
 import type { S3ObjectPage, S3Target } from "@compforge/harness-toolbox/s3";
 import { afterEach, expect, spyOn, test } from "bun:test";
@@ -104,9 +104,8 @@ test("Kubernetes 转发保留 S3 原始 Host 与签名，复用根 Transport", a
   const kube = { namespace: "test", kubeconfig: undefined, context: undefined };
   const initialize = spyOn(ServicePortForwardTransport.prototype, "initialize").mockResolvedValue();
   cleanups.push(() => initialize.mockRestore());
-  const transport = await ctx.command.clients.get({
-    clientKey: clientKey("service-port-forward", kube), createClient: (_clients, signal) => new ServicePortForwardTransport({ ...kube, signal }),
-  });
+  const provider = ServicePortForwardTransport.provider(kubernetesClientSource(kube), kube.namespace);
+  const transport = await ctx.command.clients.get(provider);
   const forward = spyOn(transport, "connect").mockResolvedValue({
     host: "127.0.0.1", port: Number(new URL(fixture.target.endpoint).port),
   });

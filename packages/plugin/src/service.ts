@@ -357,7 +357,7 @@ export interface ServiceDefinition extends Omit<Service, "environment" | "compon
   extensions?: readonly RegisteredExtension[];
   dataSources?: readonly ServiceDataSource[];
   /** Outbound Endpoint dependencies; omission means no dependency information was declared. */
-  endpoints?: readonly import("@compforge/harness-common").Endpoint[];
+  endpoints?: readonly import("@compforge/harness-common").EndpointDeclaration[];
   cases?: readonly ServiceCaseSource[];
   resources?: readonly ServiceResourceDefinition[];
   /**

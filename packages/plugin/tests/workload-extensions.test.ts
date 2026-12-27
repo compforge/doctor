@@ -1,3 +1,4 @@
+import { endpointFromUrl } from "@compforge/harness-toolbox/endpoint";
 import { expect, mock, test } from "bun:test";
 import {
   createServiceCatalog, defineObservation, defineWorkloadProbeExtension,
@@ -60,10 +61,13 @@ test("incomplete workload results retain typed data and require an execution rea
 
 
 test("Endpoint consumer selectors reject non-record labels at catalog construction", () => {
+  const endpoint = endpointFromUrl("http://storage.example");
   for (const labels of ["app=worker", ["app=worker"], null, 7, {}, { app: 7 }]) {
     const workload = { name: "consumer", platform: "kubernetes" as const, location: { kind: "labels" as const, labels: labels as never } };
-    expect(() => createServiceCatalog([{ ...service, endpoints: [{ host: "storage.example", port: 80, workload }] }])).toThrow("invalid Workload location");
+    expect(() => createServiceCatalog([{ ...service, endpoints: [{ endpoint, workload }] }])).toThrow("invalid Workload location");
   }
   const workload = { name: "consumer", platform: "kubernetes" as const, location: { kind: "labels" as const, labels: { app: "worker", optional: "" } } };
-  expect(() => createServiceCatalog([{ ...service, endpoints: [{ host: "storage.example", port: 80, workload }] }])).not.toThrow();
+  const dependency = { name: "storage", endpoint, workload };
+  expect(() => createServiceCatalog([{ ...service, endpoints: [dependency, { ...dependency, name: "archive" }] }])).not.toThrow();
+  expect(() => createServiceCatalog([{ ...service, endpoints: [dependency, dependency] }])).toThrow("duplicate Endpoint name");
 });

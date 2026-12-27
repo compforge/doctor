@@ -33,6 +33,15 @@ Core 按目标环境组装 Toolbox 的 Pod relay provider，并在根 ClientMana
 OpenSearch 选择 Service 转发或回退到 Pod relay 时，先解析隐式 Kubernetes context，再按有效 context 借用访问资源。
 Core 和 Plugin 对同一 kubeconfig、context 与 namespace 共用访问客户端。直连 OpenSearch 仅使用协议客户端。
 
+通过 `context.clients.get` 创建的 Plugin 数据源可用 `tcpTransports(context)` 借用共享路径。根 Manager 按
+Kubernetes 访问身份、环境、namespace 和 `pods/portforward` 授权声明隔离路径。独立打包的 Plugin
+提供本包的 Transport 构造器，以便本包驱动识别路径并记录 TCP 结果。每个构造器在同一作用域复用一个实例，
+Service 转发仍按实际目标 namespace 校验权限。取消单次调用不会销毁路径。
+
+对未映射的同一 host 和 port，Toolbox 合并并发的首次 TCP 探测。确认连接失败后，30 秒内跳过重复直连，
+允许调用方按自身权限尝试下一条路径。认证失败、查询失败和经本地端口转发的连接不会触发该直连冷却。
+不同 Service 的协议会话和凭据仍独立，根命令结束后清除路径状态。
+
 使用 `PluginMysqlClient` 的数据源可以沿用同一命令内、同一 Kubernetes 环境和 namespace 下同一 MySQL
 地址的成功路由。一个客户端经 Pod relay 完成握手和鉴权后，声明了 relay 所需 access 的下一个客户端会先尝试
 该路径。可回退的连接失败仍按既有规则尝试另一条路径，成功直连后恢复初始顺序。每个客户端分别建立连接并鉴权。

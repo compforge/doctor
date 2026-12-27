@@ -1,5 +1,5 @@
-import type { ClientManager } from "@compforge/harness-common";
-import { PodRelayTransport, type Endpoint } from "@compforge/harness-toolbox/transport";
+import type { ClientManager, DialEndpoint } from "@compforge/harness-common";
+import { PodRelayTransport } from "@compforge/harness-toolbox/transport";
 import type { Executor, KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 import { raceSignal } from "race-signal";
 import { kubernetesClientSource } from "../infra/k8s/resources";
@@ -17,7 +17,7 @@ export function podRelayProvider(kube: KubectlOptions & { namespace: string }, e
  * @see {@link cli/docs/datasource.md}
  */
 export async function connectPodRelay(clients: Pick<ClientManager, "get">,
-  provider: ReturnType<typeof podRelayProvider>, target: Endpoint, signal?: AbortSignal): Promise<Endpoint> {
+  provider: ReturnType<typeof podRelayProvider>, target: DialEndpoint, signal?: AbortSignal): Promise<DialEndpoint> {
   signal?.throwIfAborted();
   const relay = await raceSignal(clients.get(provider), signal);
   signal?.throwIfAborted();

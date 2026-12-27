@@ -1,4 +1,4 @@
-import type { Client, DataSource, Service, withAccessTracer } from "@compforge/harness-common";
+import type { Client, ClientKey, DataSource, Service, withAccessTracer } from "@compforge/harness-common";
 import type { DatabaseIdentity } from "./database";
 import type { KubernetesAccess } from "./kubernetes";
 import type { ServiceEndpoint, ServiceDataSourceDependency } from "./service";
@@ -31,7 +31,14 @@ export interface PluginTarget {
   endpoint?: ServiceEndpoint;
 }
 
+/** The calling bundle supplies its own Toolbox class so native driver feedback reaches the same instance. */
+export type BorrowPortForward = (
+  implementation: typeof import("@compforge/harness-toolbox/transport").PortForwardTransport,
+) => import("@compforge/harness-toolbox/transport").PortForwardTransport;
+
 export interface PluginInfra {
+  /** Available to root-owned data source factories. */
+  borrowPortForward?: BorrowPortForward;
   kubernetes: KubernetesAccess;
   /** Profile 中显式配置的数据库身份，仅作为 Service 运行时配置的兜底。 */
   databaseIdentity?: DatabaseIdentity;
@@ -53,9 +60,7 @@ export interface PluginClientContext {
   signal: AbortSignal;
 }
 
-export interface PluginDataSource<C extends Client> extends Pick<DataSource<C>, "clientKey"> {
-  /** The host additionally namespaces this key by target, configuration and declared access. */
-  readonly clientKey: string;
+export interface PluginDataSource<C extends Client> extends ClientKey {
   /** Bind the host tracer inside an independently bundled harness-common during acquisition. */
   readonly withAccessTracer?: typeof withAccessTracer;
   /** Resolve runtime configuration without initializing a target client. */

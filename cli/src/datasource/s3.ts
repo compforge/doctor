@@ -7,6 +7,7 @@ import { HttpClient } from "@compforge/harness-toolbox/http";
 import { DirectTransport, ServicePortForwardTransport } from "@compforge/harness-toolbox/transport";
 import type { CommandContext } from "../command";
 import type { KubernetesCommandConfig, PodTarget } from "../command/kubernetes-target";
+import { kubernetesClientSource } from "../infra/k8s/resources";
 import { borrowServiceClient } from "./client";
 import { configuredValue, loadServiceRuntimeConfig } from "./runtime-config";
 
@@ -74,13 +75,14 @@ export async function prepareS3Access(command: CommandContext, collect: Kubernet
   let key: string;
   if (identity) {
     const kube = { namespace: identity.namespace, kubeconfig: collect.kubernetes.kubeconfig, context: collect.kubernetes.context };
-    key = clientKey("service-port-forward", kube);
-    transport = await command.clients.get({ clientKey: key,
-      createClient: (_clients, signal) => new ServicePortForwardTransport({ ...kube, signal }) });
+    const provider = ServicePortForwardTransport.provider(kubernetesClientSource(kube), identity.namespace);
+    key = provider.clientKey;
+    transport = await command.clients.get(provider);
     channel = "service-port-forward";
   } else {
-    key = clientKey("direct", {});
-    transport = await command.clients.get({ clientKey: key, createClient: () => new DirectTransport() });
+    const provider = DirectTransport.provider();
+    key = provider.clientKey;
+    transport = await command.clients.get(provider);
   }
   const dataSource = new S3DataSource(target, {
     concurrency: 4, connectTimeoutMs: 10_000, requestTimeoutMs: 10_000,

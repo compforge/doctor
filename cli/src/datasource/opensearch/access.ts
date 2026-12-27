@@ -102,10 +102,11 @@ class OpenSearchAccessClient implements Client {
       if (!auth.username && connection.username && connection.password) {
         auth = { username: connection.username, password: connection.password };
       }
+      const direct = await clients.get(DirectTransport.provider(clientKey("opensearch-direct", kube)));
       transport = await clients.get({
         clientKey: clientKey("opensearch-transport", { kind: connection.kind, kube }),
         createClient: (dependencies, signal) => {
-          const paths: TransportPath[] = [new DirectTransport()];
+          const paths: TransportPath[] = [direct];
           if (connection.kind === "target" && opts.kube) paths.push({
             kind: "tcp", name: "pod-relay",
             connect: async (endpoint, attempt) => {
