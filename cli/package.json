@@ -29,8 +29,8 @@
   },
   "dependencies": {
     "@compforge/doctor-plugin": "workspace:*",
-    "@compforge/harness-common": "0.12.1",
-    "@compforge/harness-toolbox": "0.18.2",
+    "@compforge/harness-common": "0.13.0",
+    "@compforge/harness-toolbox": "0.19.0",
     "@compforge/perf-harness": "0.15.4",
     "@compforge/spec-case": "0.0.8",
     "csv-parse": "^6.1.0",

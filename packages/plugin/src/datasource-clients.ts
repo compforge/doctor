@@ -1,6 +1,5 @@
-import { Transport as ManagedTransport } from "@compforge/harness-toolbox/transport";
 import { clientKey, withAccessTracer, type Client, type Identity } from "@compforge/harness-common";
-import { PortForwardTransport, type TcpTransport } from "@compforge/harness-toolbox/transport";
+import { PortForwardTransport, Transport as ManagedTransport, type TcpPath } from "@compforge/harness-toolbox/transport";
 import { serviceIdentity } from "@compforge/harness-toolbox/kubernetes/service";
 import type { PluginClientContext, PluginDataSource } from "./context";
 import { MysqlClient, type DatabaseTarget, type MysqlDatabaseOptions } from "@compforge/harness-toolbox/db/mysql";
@@ -8,6 +7,7 @@ import { RedisClient } from "@compforge/harness-toolbox/kv/redis";
 import type { ServiceS3Client, ServiceVdbClient, ServiceRedisClient, ServiceDatabaseTarget } from "./datasource";
 
 function kubernetesTransport(context: PluginClientContext): PortForwardTransport {
+  if (context.infra.borrowPortForward) return context.infra.borrowPortForward(PortForwardTransport);
   return new PortForwardTransport(async endpoint => {
     const service = serviceIdentity(endpoint.host, context.target.namespace);
     if (!service) return endpoint;
@@ -73,7 +73,7 @@ export function redisDataSource(key: string, resolve: (context: PluginClientCont
 }
 
 /** Native connections first, then a root-owned relay; protocol clients never dispose borrowed transports. */
-export function tcpTransports(context: PluginClientContext): TcpTransport[] {
+export function tcpTransports(context: PluginClientContext): TcpPath[] {
   return [
     kubernetesTransport(context),
     { kind: "tcp", name: "pod-relay", connect: endpoint => context.infra.kubernetes.podRelay(endpoint) },
@@ -81,7 +81,7 @@ export function tcpTransports(context: PluginClientContext): TcpTransport[] {
 }
 
 class MysqlRoutes extends ManagedTransport {
-  constructor(routes: readonly TcpTransport[], private readonly prefersPodRelay: () => boolean,
+  constructor(routes: readonly TcpPath[], private readonly prefersPodRelay: () => boolean,
     signal?: AbortSignal) { super(routes, signal); }
 
   protected override paths() {

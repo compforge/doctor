@@ -19,7 +19,7 @@ export function openMetricDB(context: CommandContext, config: MetricDBProfileCon
     const limits = { concurrency: 4, connectTimeoutMs: 10_000, requestTimeoutMs: 30_000,
       maxResponseBytes: 4 * 1024 * 1024 };
     const target = { endpoint };
-    const transport = await context.clients.get({ clientKey: clientKey("direct", {}), createClient: () => new DirectTransport() });
+    const transport = await context.clients.get(DirectTransport.provider());
     return context.clients.get({ clientKey: clientKey("metricdb-http", { target, limits }),
       createClient: (_clients, signal) => new HttpClient(target, transport, limits, {signal}) });
   }, config);

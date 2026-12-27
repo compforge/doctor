@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import { ClientManager } from "@compforge/harness-common";
-import { PluginMysqlClient, type KubernetesAccessNeed, type PluginClientContext } from "@compforge/doctor-plugin";
+import { MysqlDatabase } from "@compforge/harness-toolbox/db/mysql";
+import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor";
+import { PortForwardTransport } from "@compforge/harness-toolbox/transport";
+import { tcpTransports, PluginMysqlClient, type KubernetesAccessNeed, type PluginClientContext } from "@compforge/doctor-plugin";
 import { createServer } from "mysql2";
 import { once } from "node:events";
 import type { AddressInfo, Server } from "node:net";
@@ -66,5 +69,52 @@ test("reuse a successful MySQL path across Services inside one authorized root",
   } finally {
     await Promise.all(owners.map(owner => owner.dispose()));
     await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
+
+test("shared TCP cooldown survives a failed acquisition but respects forwarding grants and command scope", async () => {
+  const owners = [new ClientManager(), new ClientManager()];
+  const address = { host: "192.0.2.1", port: 3306 };
+  const attempts: string[] = [];
+  const borrow = async (service: string, owner = owners[0], namespace = "demo", grants = rules) => {
+    const kube = { namespace, context: "test" };
+    const ctx = createPluginContext(new KubectlExecutor(kube), kube, {
+      environment: { kind: "kubernetes", name: "test", context: "test", server: "https://example.invalid" },
+      clients: owner, service: logService(service), capability: { access: { kubernetes: grants } },
+    });
+    try {
+      const client = await ctx.clients.get({
+        clientKey: "test-db",
+        createClient: context => {
+          const [path] = tcpTransports(context);
+          if (!(path instanceof PortForwardTransport)) throw new Error("missing native route");
+          const db = new MysqlDatabase([path], { connectTimeoutMs: 500, queryTimeoutMs: 500 }, async () => {
+            attempts.push(service);
+            throw Object.assign(new Error("unreachable"), { code: "ETIMEDOUT", syscall: "connect" });
+          });
+          return { path, async initialize() {}, dispose: () => db.close(),
+            dial: () => db.initialize({ ...address, database: service, user: service, password: "" }) };
+        },
+      });
+      await expect(client.dial()).rejects.toThrow();
+      return client.path;
+    } finally { await ctx.dispose(); }
+  };
+  try {
+    const [first, second] = await Promise.all([borrow("one"), borrow("two")]);
+    expect(first).toBe(second);
+    expect(first.reachability(address)).toBe("unreachable");
+    expect(attempts).toHaveLength(1);
+    expect(await borrow("three")).toBe(first);
+    expect(attempts).toHaveLength(1);
+    const restricted = await borrow("restricted", owners[0], "demo", []);
+    await expect(restricted.connect({ host: "db.demo.svc.cluster.local", port: 3306 })).rejects.toThrow("pods/portforward");
+    await borrow("other-ns", owners[0], "other");
+    await borrow("other-command", owners[1]);
+    expect(attempts.slice(1)).toEqual(["restricted", "other-ns", "other-command"]);
+    await owners[0].dispose();
+    expect(first.state).toBe("disposed");
+  } finally {
+    await Promise.all(owners.map(owner => owner.dispose()));
   }
 });

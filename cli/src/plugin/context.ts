@@ -2,10 +2,11 @@ import { traceStep, withPluginAccess } from "../command/execution-trace";
 import { useLogger } from "../terminal/log";
 import { CLEANUP_TIMEOUT_MS, disposeWithinBudget } from "../command/deadline";
 import { kubernetesClientSource, capturedResourceAccess, type KubernetesResourceReader } from "../infra/k8s/resources";
+import { serviceIdentity } from "@compforge/harness-toolbox/kubernetes/service";
+import type { PortForwardTransport } from "@compforge/harness-toolbox/transport";
 import { PodFileDataSource } from "@compforge/harness-toolbox/file";
 import { hostname } from "node:os";
-import { clientKey } from "@compforge/harness-common";
-import { ClientManager } from "@compforge/harness-common";
+import { clientKey, ClientManager } from "@compforge/harness-common";
 import { resolveKubernetesEnvironment, bindKubernetesEnvironment, type ResolvedKubernetesEnvironment } from "../infra/k8s/environment";
 import { connectPodRelay, podRelayProvider } from "../datasource/pod-relay";
 import type { KubernetesAccess as ToolboxKubernetesAccess } from "@compforge/harness-toolbox/kubernetes/access";
@@ -14,6 +15,7 @@ import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor"
 import { currentCommandClients, currentCommandSignal, onCommandDispose } from "../command/execution-scope";
 import { bindService, connectionDataSources, type ServiceDefinition } from "@compforge/doctor-plugin";
 import type {
+  BorrowPortForward,
   CapabilityWithAccess,
   DatabaseIdentity,
   KubernetesAccess,
@@ -186,10 +188,49 @@ interface PluginContextOptions {
   dependencies?: Readonly<Record<string, ResolvedServiceDataSourceDependency>>;
 }
 
+/**
+ * @spec Share direct TCP evidence within a root, environment and forwarding permission scope.
+ * @why A separately bundled driver checks its local transport class before applying TCP feedback.
+ * @see {@link cli/docs/datasource.md}
+ */
+function pluginForwardProvider(clusterKey: string, namespace: string, options: PluginContextOptions,
+  access: (signal: AbortSignal) => KubernetesAccess) {
+  const grants = accessRules(options.capability).filter(rule => rule.verb === "create" && rule.resource === "pods/portforward");
+  const key = clientKey("plugin-forward", { clusterKey, environment: options.environment.name, namespace, grants });
+  return {
+    clientKey: key,
+    createClient: (_clients: Pick<ClientManager, "get">, signal: AbortSignal) => {
+      const kubernetes = access(signal);
+      const routes = new Map<typeof PortForwardTransport, PortForwardTransport>();
+      const borrow: BorrowPortForward = Implementation => {
+        signal.throwIfAborted();
+        const existing = routes.get(Implementation);
+        if (existing) return existing;
+        const path = new Implementation(async endpoint => {
+          const service = serviceIdentity(endpoint.host, namespace);
+          if (!service) return endpoint;
+          return kubernetes.inNamespace(service.namespace).portForward(endpoint);
+        }, undefined, signal, key);
+        routes.set(Implementation, path);
+        return path;
+      };
+      return {
+        borrow,
+        async initialize() {},
+        async dispose() { await Promise.all(Array.from(routes.values(), route => route.dispose())); },
+      };
+    },
+  };
+}
+
+function accessRules(capability: CapabilityWithAccess) {
+  return (capability.access.kubernetes ?? []).map(need => need.rule)
+    .sort((a, b) => clientKey("rule", a).localeCompare(clientKey("rule", b)));
+}
+
 /** Stable configuration identity stays in memory as a digest; credentials never enter logs or keys. */
 function clientNamespace(kube: KubectlOptions, options: PluginContextOptions): string {
-  const access = (options.capability.access.kubernetes ?? []).map(need => need.rule)
-    .sort((a, b) => clientKey("rule", a).localeCompare(clientKey("rule", b)));
+  const access = accessRules(options.capability);
   return clientKey("plugin", {
     kube, environment: options.environment.name, service: options.service.name, endpoint: options.endpoint,
     config: options.config ?? {}, databaseIdentity: options.databaseIdentity, access,
@@ -247,12 +288,13 @@ export function createPluginContext(
   const relay = (ns: string) => podRelayProvider({ ...kube, namespace: ns }, ns === kube.namespace ? executor : undefined);
   const disposers: Array<() => void | Promise<void>> = [];
   let disposal: Promise<void> | undefined;
-  const access = (accessSignal: AbortSignal, client?: ToolboxKubernetesAccess): PluginClientContext => ({
+  const access = (accessSignal: AbortSignal, client?: ToolboxKubernetesAccess, borrowPortForward?: BorrowPortForward): PluginClientContext => ({
     logger: { debug: message => useLogger("plugin").debug(message), info: message => useLogger("plugin").info(message) },
     target: { env: options.environment.name, namespace: kube.namespace, service: bindService(options.service, options.environment), endpoint: options.endpoint },
     config: options.config ?? {},
     infra: {
       databaseIdentity: options.databaseIdentity,
+      borrowPortForward,
       mysqlRoutes,
       kubernetes: createKubernetesAccess(async ns => options.resources
         ? capturedResourceAccess(options.resources, ns) : ns === undefined ? (client ?? await cluster()).clusterResources() : (client ?? await cluster()).inNamespace(ns), ns => ({
@@ -290,6 +332,9 @@ export function createPluginContext(
         signal.throwIfAborted();
         // Acquire dependencies first; finalization then closes consumers before Kubernetes transports.
         const kubernetes = options.environment.kind === "kubernetes" ? await cluster() : undefined;
+        const forwarding = kubernetes
+          ? await clients.get(pluginForwardProvider(clusterSource.clientKey, kube.namespace, options,
+            rootSignal => access(rootSignal, kubernetes).infra.kubernetes)) : undefined;
         signal.throwIfAborted();
         // These read protocols only accept cancellation at construction. Preserve run cancellation
         // for their queries while keeping the shared Kubernetes transport under the root manager.
@@ -299,7 +344,7 @@ export function createPluginContext(
         return withPluginAccess(source.withAccessTracer, () => clients.get({
           clientKey: `${namespace}:${source.clientKey}`,
           createClient: (_clients, rootSignal) => source.createClient(access(legacyRead
-            ? AbortSignal.any([rootSignal, phaseSignal]) : rootSignal, kubernetes)),
+            ? AbortSignal.any([rootSignal, phaseSignal]) : rootSignal, kubernetes, forwarding?.borrow)),
         }));
       }, undefined, signal),
     },

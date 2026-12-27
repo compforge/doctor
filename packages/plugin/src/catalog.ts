@@ -80,15 +80,16 @@ export class ServiceCatalog<T extends ServiceDefinition = ServiceDefinition> {
       const workloads = service.workloads.map((workload) => workload.name);
       if (service.cases !== undefined && !Array.isArray(service.cases)) throw new Error(`${service.name}.cases must be an array`);
       if (service.endpoints !== undefined && !Array.isArray(service.endpoints)) throw new Error(`${service.name}.endpoints must be an array`);
-      const endpointIds = new Set<string>();
-      for (const endpoint of service.endpoints ?? []) {
+      const endpointNames = new Set<string>();
+      for (const { endpoint, name, description, workload } of service.endpoints ?? []) {
+        if (!endpoint || typeof endpoint.id !== "function") throw new Error(`${service.name}: invalid Endpoint declaration`);
         validateEndpoint(endpoint);
-        if (endpoint.id !== undefined) {
-          if (typeof endpoint.id !== "string" || !endpoint.id.trim() || endpointIds.has(endpoint.id)) throw new Error(`${service.name}: invalid or duplicate Endpoint id`);
-          endpointIds.add(endpoint.id);
+        if (name !== undefined) {
+          if (typeof name !== "string" || !name.trim() || endpointNames.has(name)) throw new Error(`${service.name}: invalid or duplicate Endpoint name`);
+          endpointNames.add(name);
         }
-        if (endpoint.description !== undefined && typeof endpoint.description !== "string") throw new Error(`${service.name}: Endpoint description must be a string`);
-        if (endpoint.workload !== undefined) validateWorkloadDeclaration(endpoint.workload);
+        if (description !== undefined && typeof description !== "string") throw new Error(`${service.name}: Endpoint description must be a string`);
+        if (workload !== undefined) validateWorkloadDeclaration(workload);
       }
 
       const sources = new Set<string>();
