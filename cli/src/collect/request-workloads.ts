@@ -6,7 +6,7 @@ import {
 import type { Executor, KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 import type { Summary } from "@compforge/harness-common";
 import { isDeepStrictEqual } from "node:util";
-import { defineCommandDecision, type CommandContext } from "../command";
+import type { CommandContext } from "../command";
 import { createHostPluginContext, openPluginContext } from "../plugin/context";
 import { invokeExtension } from "../plugin/extension";
 import { useLogger } from "../terminal/log";
@@ -29,12 +29,13 @@ export interface RequestWorkloads {
   gaps: readonly { reason: string; reasonCode: string; sourceCode?: string | number; timing?: ProviderTiming }[];
 }
 
-const decision = defineCommandDecision<RequestWorkloads>(REQUEST_WORKLOADS_KIND);
+const requestWorkloads = {};
 
 /** @spec Inspect and Log share the same declarations for one environment and business request. */
 export function resolveRequestWorkloads(command: CommandContext, catalog: ServiceCatalog, bizId: string,
   executor: Executor, kube: KubectlOptions & { namespace: string }): Promise<RequestWorkloads> {
-  return command.decide(decision, [kube.kubeconfig ?? "", kube.context ?? "", kube.namespace, bizId], async () => {
+  const key = JSON.stringify([command.pluginIdentity, kube.kubeconfig, kube.context, kube.namespace, bizId]);
+  return command.runIdempotent(requestWorkloads, key, async () => {
     const declarations = new Map<string, Map<string, Workload>>();
     const conflicts = new Set<string>();
     const gaps: RequestWorkloads["gaps"][number][] = [];
@@ -59,7 +60,7 @@ export function resolveRequestWorkloads(command: CommandContext, catalog: Servic
       pending.unref();
       try {
         const provider = requireRequestWorkloadsExtension(extension);
-        const options = { service, capability: provider,
+        const options = { owner: command, service, capability: provider,
           clients: command.clients, signal: command.signal };
         const context = provider.access.kubernetes?.length ? await openPluginContext(executor, kube, options)
           : createHostPluginContext({ ...options, namespace: kube.namespace });
@@ -110,5 +111,5 @@ export function resolveRequestWorkloads(command: CommandContext, catalog: Servic
         ? { ...service, workloads: [...declarations.get(service.name)!.values()] } : service)),
       owners: new Set(declarations.keys()), gaps, results,
     };
-  });
+  }, () => useLogger("workloads").debug("复用请求 Workload 定位结果"));
 }

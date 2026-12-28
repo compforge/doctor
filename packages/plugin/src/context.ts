@@ -79,6 +79,9 @@ export interface CommandInvocation {
 }
 
 export interface PluginContext extends PluginClientContext {
+  readonly state: import("./command").CommandState;
+  readonly decisions: import("./command").CommandDecisions;
+  readonly evidence: import("./service").Evidence;
   readonly command?: CommandInvocation;
   /** Dependencies belong to this capability call and cannot enter shared client factories. */
   dependencies: Readonly<Record<string, ResolvedServiceDataSourceDependency>>;

@@ -93,7 +93,13 @@ export function readServiceEvidence(directory: string, path: string, kind: Colle
     });
   }
   if (kind === "inspect") {
-    const targets = read<InspectFacts>("facts")?.serviceTargets;
+    const facts = read<InspectFacts>("facts");
+    const targets = facts?.serviceTargets;
+    if (facts?.workloadFacts?.status === "collected") {
+      for (const item of facts.workloadFacts.items) for (const service of item.services) {
+        add(service, "facts", [item.factPath, item.kind, item.workload, item.instance?.pod].filter(Boolean).join(" · "));
+      }
+    }
     if (targets?.status === "collected") for (const target of Object.values(targets.services)) {
       add(target.service, "facts", `serviceTargets.services[${JSON.stringify(target.service)}]`);
       for (const workload of Object.values(target.workloads)) {

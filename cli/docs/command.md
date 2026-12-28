@@ -150,9 +150,23 @@ Inspect 和 Tenant 的 Input 构造函数按检查范围、租户及采集参数
 
 ## Context 与调用归属
 
-`CommandContext` 属于整轮执行树，保存 Profile、当前 Plugin、按需准备并复用的环境信息、权限检查、
-Decision、ExecutionRecord、共享 ClientManager 与取消信号。领域 Context 保存单次执行准备的 Target、client、
-Bundle 和领域状态；PluginContext 只暴露本次 Service 调用所需的受限依赖与 infra。
+`CommandContext` 属于整轮执行树，持有 Profile、Plugin、环境、ClientManager 和取消信号。
+Core 与 Plugin 通过 `decisions`、`state` 和 `evidence` 读取后续步骤可以复用的信息。
+
+| 读取入口 | 数据归属和写入时机 | 生命周期 |
+|---|---|---|
+| `decisions.get(key, scope)` | Command 用 `decide` 合并同一作用域的选择，完成后可读。决策抛错允许重试 | 本轮执行树 |
+| `state.list(key, scope)`、`state.latest(key, scope)` | Core 的执行适配器追加中间结果。普通步骤只读 | 本轮执行树，默认不归档 |
+| `evidence` | Engine 校验步骤返回值，按执行依赖发布深冻结的公共快照 | 当前诊断范围，按领域契约归档 |
+
+`CommandState` 使用 `StateKey<T>` 的对象身份和显式作用域，同名键不能互相读取。
+查询中的 Promise 等内部对象只使用 Core 私有键。需要交付的执行元数据由 Finalize 显式选取，
+例如本轮 Kubernetes Target。诊断结论必须能引用归档中的证据。
+
+`PluginContext` 只暴露调用获准的依赖和 infra。共享 Evidence 不传递其它 Service 的访问权限。
+同一阶段的步骤读同一份已完成的上游证据。下游执行时才发布新快照，退出作用域时恢复原视图。
+Data 批量发现按本批查询共享已完成的结果，逐请求诊断按关联关系投影。并发请求之间隔离。
+Health 的下一层级可以查看上一层级已完成检查的结构化证据，同层检查相互独立。
 
 同一 CommandContext 可以被并发子命令共享。Artifacts 使用异步调用作用域，每次调用返回自己的产物
 引用，父命令显式选择并纳入子产物；不能按全局列表位置或命令名猜测产物属于哪次调用。

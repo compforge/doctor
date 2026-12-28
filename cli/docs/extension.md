@@ -176,7 +176,8 @@ CapabilityAccess 声明具体实现的访问需求，prepare 无需执行函数�
 | model.backend.validate | 模型、超时预算 → 校验响应 | Model |
 | model.invoke | 推理目标、路径、请求体、超时预算 → 完整响应 | Model |
 | datasource.vdb.inspect | 无入参 → VDB 连接配置与来源 | Store |
-| workload.probe | Workload 实例、已取得的 Facts → 类型化 Observation | Inspect |
+| workload.inspect | Workload 实例 → 实例级 ValueFact 列表 | Inspect |
+| workload.probe | Workload 实例 → 类型化 Observation | Inspect |
 | service.downstreams | 可选业务 ID、消费方实例 → 当前下游关系与网络入口 | Health deps |
 | healthcheck.* | 显式检查：健康结论与证据，或 Case 消费关系 | Health |
 | model.stream | 推理请求、取消信号 → 响应头与可读字节流 | Chat、Model Performance |
@@ -225,6 +226,39 @@ Case 来源的 `runner` 声明协议兼容性、端点和请求身份需求，�
 runner。Command 在主动请求审批后调用创建函数，并持有访问上下文直到 runner 生命周期结束；
 Harness 调度 setup、逐次 run、deactivate 和 cleanup。创建期间发生取消时，已创建的 runner 仍交给
 生命周期所有者清理。
+
+### 实例事实与共享证据（Plugin API 31）
+
+完整 Inspect 先发现本次选中的 Workload 实例，汇入 Service 静态声明的 `endpoints`，
+再对每个匹配实例调用 `workload.inspect`。扩展通过 `provides` 声明本地 kind，
+通过标准调用信封返回 `ValueFact[]`。每次调用中每种 kind 至多一个值，实例结果上限 1 MiB。
+Core 校验并保存整批数据，记录 Service、扩展 ID、实例、schema 版本和证据路径。
+某个实例失败时记录采集缺口，保留其它实例的结果。
+
+例如，下面的扩展从实例配置发现依赖。示例中的 `readAddress` 由 Service 实现并按需声明 access。
+
+```ts
+const storage: WorkloadInspectExtension = {
+  kind: "workload.inspect", id: "storage", workload: "worker",
+  provides: [ENDPOINTS_KIND], access: {},
+  run: withSummary({ title: "Storage", fields: [] }, async (context, { instance }) => {
+    const address = await readAddress(context, instance)
+    return [endpointFact([endpointFromUrl(address, { name: "storage" })])]
+  }),
+}
+```
+
+Probe 通过 `readEndpoints(context.evidence, { service: "worker" })` 读取已选 Service 的静态和动态地址。
+省略筛选条件可以读取本次范围内所有地址。需要引用来源时使用 `selectFacts(context.evidence, { kind: ENDPOINTS_KIND })`，
+可继续按 `workload`、`instanceUid` 筛选。只贡献允许共享的地址和元数据，禁止包含凭据、签名 URL 或原始配置。
+读取操作不会触发其它 Service 的执行，也不会自动访问发现的地址。
+
+API 31 将 SDK 类型 `ServiceEvidence` 改为 `Evidence`，Probe 从 `context.evidence.facts` 读取上游事实。
+`inspect.probe` 只需 Context，`workload.probe` 的输入只保留 `instance`。
+`data.id` 仍通过 Query 接收身份、预算、约束和关联结果，Context 可读取此前已完成查询的证据。
+Detector 直接接收 Evidence。旧版 Plugin 需迁移并重新构建。
+
+### 实例探测
 
 一个 Service 可提供多个 `workload.probe`，各自声明稳定 ID、Workload 名称、Observation 定义和访问权限。
 Command 在 Inspect 完成后按实例调度，校验返回值并保存不可变 Observation；实例探测失败独立记录，

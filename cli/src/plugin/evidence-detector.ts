@@ -1,6 +1,6 @@
 import type {
   ServiceCatalog,
-  ServiceEvidence,
+  Evidence as PublicEvidence,
   ServiceEvidenceReference,
   ServiceFinding,
 } from "@compforge/doctor-plugin";
@@ -77,7 +77,7 @@ function validateFindings(input: {
   plugin: string;
   service: string;
   detector: string;
-  evidence: ServiceEvidence;
+  evidence: PublicEvidence;
 }): ServiceDetectorFinding[] {
   const { plugin, service, detector, evidence } = input;
   const label = `${service}.detectors.${detector}`;
@@ -138,7 +138,7 @@ export function makeServiceEvidenceDetectors<DomainEvidence extends Evidence<Obs
   plugin: string;
   catalog: ServiceCatalog;
   services: readonly string[];
-  project(evidence: DomainEvidence): ServiceEvidence;
+  project(evidence: DomainEvidence): PublicEvidence;
 }): readonly Detector<DomainEvidence, ServiceDetectorFinding>[] {
   const selected = new Set(input.services);
   const declarations = input.catalog.services.flatMap((service) => (

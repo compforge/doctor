@@ -15,10 +15,10 @@ export function dataOutcomes(providers: readonly DataProvider[]): OutcomeDecl[] 
 }
 
 /** Acquisition is shared by Data and Log; selecting evidence output does not gate identity discovery. */
-export async function prepareDataInspection(prepared: PreparedDataCommand, bundle: EvidenceBundle,
+export async function prepareDataInspection(prepared: PreparedDataCommand, pluginId: string, bundle: EvidenceBundle,
   log: (line: string) => void, injectedContexts?: Readonly<Record<string, PluginContext>>) {
   const access = await prepareDataAccess(prepared, injectedContexts);
-  const ctx: DataCommandContext = { ...prepared, bundle, log,
+  const ctx: DataCommandContext = { ...prepared, pluginId, bundle, log,
     pluginContexts: Object.fromEntries(access.confirmed.flatMap(item => item.context ? [[item.service, item.context]] : [])),
   };
   return { ctx, close: access.close, inspects: [

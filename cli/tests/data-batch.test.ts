@@ -23,7 +23,15 @@ for (const ids of [["a"], ["a", "b", "missing"], ["missing"], ["partial"]]) test
       }],
       extensions: [inspectExtension({
         access: {}, accepts: ["biz_id", "conversation_id"], provides: ["record"], expands: ["conversation_id"],
-        inspect: async (_context, queries: readonly ServiceInspectQuery[]) => {
+        inspect: async (context, queries: readonly ServiceInspectQuery[]) => {
+          if (queries[0]?.identity.kind === "conversation_id") {
+            const previous = queries[0].results.get("records")!;
+            expect(previous).toHaveLength(ids.filter(id => id !== "missing").length);
+            expect(Object.isFrozen(previous)).toBeTrue();
+            expect(Object.isFrozen(previous[0]?.facts[0])).toBeTrue();
+            expect(context.evidence.facts.filter(item => item.query?.kind === "biz_id")).toHaveLength(2 * previous.length);
+            expect(Object.isFrozen(context.evidence.facts[0]?.value)).toBeTrue();
+          }
           for (const query of queries) expect(query.constraints?.timeWindow).toEqual({ from: "2026-10-10T09:00:00Z", to: "2026-10-10T10:00:00Z" });
           batches.push(queries.map(query => query.identity.value));
           // Return reversed results deliberately: identity, not response position, controls attribution.

@@ -158,8 +158,8 @@ export type ServiceEvidenceReference =
   | { factPath: string; role: ServiceEvidenceRole };
 
 export type ServiceEvidenceProducer =
-  | { origin: "core"; id: string }
-  | { origin: "plugin"; plugin: string; service: string; id: string };
+  | { readonly origin: "core"; readonly id: string }
+  | { readonly origin: "plugin"; readonly plugin: string; readonly service: string; readonly id: string };
 
 export interface ServiceFinding {
   id: string;
@@ -176,59 +176,55 @@ export interface ServiceFinding {
 /** One Core- or Plugin-produced Inspect Fact exposed to Service Probes and Detectors. */
 export interface ServiceEvidenceFact {
   /** Path below the command Evidence `facts` root; valid as a Finding fact reference. */
-  factPath: string;
+  readonly factPath: string;
   /** Logical Services this Fact describes; Core Facts may cover more than one Service. */
-  services: readonly string[];
-  kind: string;
-  schemaVersion: number;
-  producer: ServiceEvidenceProducer;
+  readonly services: readonly string[];
+  readonly kind: string;
+  readonly schemaVersion: number;
+  readonly producer: ServiceEvidenceProducer;
+  readonly workload?: string;
+  readonly instance?: WorkloadInstance;
   /** Present when the Fact came from a Service Inspect query. */
-  query?: Identity;
-  value: unknown;
+  readonly query?: Readonly<Identity>;
+  readonly value: unknown;
 }
 
 /** One Service-scoped Probe Observation exposed to pure business detectors. */
 export interface ServiceEvidenceObservation<Value extends JsonValue = JsonValue> {
   /** Persisted Observation identity; valid as a Finding observation reference. */
-  id: string;
+  readonly id: string;
   /** Logical Services this Observation describes. */
-  services: readonly string[];
-  probe: string;
-  kind: string;
-  schemaVersion: number;
-  producer: ServiceEvidenceProducer;
-  workload?: string;
-  instance?: WorkloadInstance;
-  value: Value;
+  readonly services: readonly string[];
+  readonly probe: string;
+  readonly kind: string;
+  readonly schemaVersion: number;
+  readonly producer: ServiceEvidenceProducer;
+  readonly workload?: string;
+  readonly instance?: WorkloadInstance;
+  readonly value: Value;
 }
 
-/** Serializable, read-only projection of the Evidence selected for Service detectors. */
-export interface ServiceEvidence {
-  facts: readonly ServiceEvidenceFact[];
-  observations: readonly ServiceEvidenceObservation[];
+/** Immutable public evidence for this invocation. Concurrent steps read the same completed inputs. */
+export interface Evidence {
+  readonly facts: readonly ServiceEvidenceFact[];
+  readonly observations: readonly ServiceEvidenceObservation[];
   /** Source reads are acquisition evidence, not domain Facts. */
-  sources?: readonly {
-    factPath: string;
-    producer: ServiceEvidenceProducer;
-    query: Identity;
-    result: ServiceInspectSource;
+  readonly sources?: readonly {
+    readonly factPath: string;
+    readonly producer: ServiceEvidenceProducer;
+    readonly query: Readonly<Identity>;
+    readonly result: Readonly<ServiceInspectSource>;
   }[];
 }
 
 /** Pure business judgment over already collected Evidence; it never receives PluginContext. */
 export interface ServiceDetector {
   id: string;
-  detect(evidence: ServiceEvidence): readonly ServiceFinding[];
+  detect(evidence: Evidence): readonly ServiceFinding[];
 }
 
-/** Core-built input shared by Service Probe capabilities after Inspect has settled. */
-export interface ServiceProbeInput {
-  /** Complete immutable Fact projection for this command; currently not filtered by Service or kind. */
-  facts: readonly ServiceEvidenceFact[];
-}
-
-export interface ServiceWorkloadProbeInput extends ServiceProbeInput {
-  instance: WorkloadInstance;
+export interface ServiceWorkloadInput {
+  readonly instance: WorkloadInstance;
 }
 
 /** Absolute RFC3339 bounds, inclusive. Absence leaves the provider's default scope unchanged. */

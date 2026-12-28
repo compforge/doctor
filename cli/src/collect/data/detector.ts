@@ -1,5 +1,5 @@
 import { evidenceGaps, type EvidenceGapFinding } from "../evidence-gaps";
-import type { ServiceCatalog, ServiceEvidence } from "@compforge/doctor-plugin";
+import type { ServiceCatalog, Evidence as PublicEvidence } from "@compforge/doctor-plugin";
 import type { Detector, } from "../protocol";
 import {
   makeServiceEvidenceDetectors,
@@ -19,9 +19,13 @@ export function buildDataEvidence(
   return { observations: [], facts };
 }
 
-export function projectDataServiceEvidence(evidence: DataEvidence, plugin: string): ServiceEvidence {
+export function projectDataServiceEvidence(evidence: DataEvidence, plugin: string): PublicEvidence {
+  return projectDataResults(evidence.facts.capabilityResults, plugin);
+}
+
+export function projectDataResults(results: DataFacts["capabilityResults"], plugin: string): PublicEvidence {
   return {
-    facts: evidence.facts.capabilityResults.flatMap((result, resultIndex) => (
+    facts: results.flatMap((result, resultIndex) => (
       result.status === "collected"
         ? result.result.facts.map((fact, factIndex) => projectPluginServiceEvidenceFact({
           plugin,
@@ -35,7 +39,7 @@ export function projectDataServiceEvidence(evidence: DataEvidence, plugin: strin
         : []
     )),
     observations: [],
-    sources: evidence.facts.capabilityResults.flatMap((result, index) => (
+    sources: results.flatMap((result, index) => (
       (result.status === "collected" ? result.result.sources : result.sources) ?? []
     ).map((source, sourceIndex) => ({
       factPath: `capabilityResults.${index}.${result.status === "collected" ? "result." : ""}sources.${sourceIndex}`,

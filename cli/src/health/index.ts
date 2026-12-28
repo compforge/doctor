@@ -1,3 +1,4 @@
+import { withEvidence } from "../command/state";
 import { healthCheckScope, type HealthCheckQuery } from "@compforge/doctor-plugin";
 import { CommandInputError, CommandStatus, aggregateCommandStatus, defineCommand, type CommandContext, type CommandInput, type CommandResult } from "../command";
 import { prepareCommandRequirements } from "../command/prepare";
@@ -14,7 +15,7 @@ import { overviewServiceNames } from "../overview/options";
 import { useLogger } from "../terminal/log";
 import { healthProviders, type HealthProvider } from "./extensions";
 import { selectHealthScope, selectHealthBusinessProviders } from "./selection";
-import { runHealthSession, type HealthResult } from "./flow";
+import { runHealthSession, type HealthCheckResult, type HealthResult } from "./flow";
 import { checkServiceCases } from "./cases/run";
 import { prepareServiceCases } from "./cases/prepare";
 import { caseCheckActions, casePrepareActions } from "./cases/runtime";
@@ -50,7 +51,7 @@ async function health(prepared: HealthPreparation, context: CommandContext): Pro
     result = await runHealthSession(selected, query, {
       signal: context.signal, stopped: () => interaction.stopped,
       selectBusinessProviders: providers => selectHealthBusinessProviders(providers, !input.services && isInteractive()),
-      run: async (provider, check, checkpoint) => {
+      run: (provider, check, checkpoint, evidence) => withEvidence(context, evidence, async (): Promise<Partial<HealthCheckResult>> => {
         const scope = healthCheckScope(check);
         const label = `${provider.name}/${check.id}`;
         useLogger("health").info(`执行 ${scope} 检查：${label}`);
@@ -73,7 +74,7 @@ async function health(prepared: HealthPreparation, context: CommandContext): Pro
         } catch (error) {
           return { status: context.signal.aborted ? "cancelled" : "unavailable", summary: diagnosticMessage(error) };
         } finally { useLogger("health").info(`结束 ${scope} 检查：${label}`); }
-      },
+      }),
       show: current => { snapshot = current; directory = writeHealthEvidence(current, context, directory); },
     });
   } finally { if (snapshot) { writeHealthEvidence(snapshot, context, directory); printHealth(snapshot); } }

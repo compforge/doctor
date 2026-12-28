@@ -417,8 +417,8 @@ test.each(["legacy", "native"] as const)("inspect 分别交付 workload、可选
                 return new PodValue(json.pod);
               },
             } }),
-            run: async (_context, input) => {
-              workloadProbeFacts = input.facts;
+            run: async (context, input) => {
+              workloadProbeFacts = context.evidence.facts;
               return probeStatus === "ok" ? { value: new PodValue(input.instance.pod), status: "ok" }
                 : { value: new PodValue(input.instance.pod), status: probeStatus, reason: "config file is forbidden" };
             },

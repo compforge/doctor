@@ -61,12 +61,9 @@ function validateFact(input: {
   item: unknown;
   index: number;
   service: string;
-  queryIdentity: Identity;
   capability: Pick<DataIdExtension, "provides" | "expands">;
   valueKinds: Set<string>;
-  recordKeys: Set<string>;
-  relationKeys: Set<string>;
-}): Fact {
+} & ({ queryIdentity: Identity; recordKeys: Set<string>; relationKeys: Set<string> } | { queryIdentity?: never })): Fact {
   const { item, index, service, queryIdentity, capability } = input;
   const label = `${service} inspect result.facts[${index}]`;
   const fact = record(item, label);
@@ -76,7 +73,7 @@ function validateFact(input: {
   }
   const factType = nonEmptyString(fact.factType, `${label}.factType`);
 
-  if (factType === "relation") {
+  if (factType === "relation" && queryIdentity) {
     const relation = validateRelation({ fact, label, queryIdentity, capability });
     const key = `${kind}\0${relation.from.kind}\0${relation.from.value}\0${relation.to.kind}\0${relation.to.value}`;
     if (input.relationKeys.has(key)) throw new Error(`${label} duplicates RelationFact '${kind}'`);
@@ -98,7 +95,7 @@ function validateFact(input: {
     input.valueKinds.add(kind);
     return fact as unknown as Fact;
   }
-  if (factType === "record") {
+  if (factType === "record" && queryIdentity) {
     const recordKey = nonEmptyString(fact.recordKey, `${label}.recordKey`);
     if (!("record" in fact)) throw new Error(`${label}.record is required`);
     const key = `${kind}\0${recordKey}`;
@@ -109,6 +106,17 @@ function validateFact(input: {
     return fact as unknown as Fact;
   }
   throw new Error(`${label}.factType must be 'value', 'record', or 'relation'`);
+}
+
+/** A workload publishes one JSON value per declared kind and instance. */
+export function validateWorkloadFacts(service: string, provides: readonly string[], items: readonly unknown[]) {
+  if (!Array.isArray(items)) throw new Error(service + ": Expected workload facts");
+  const valueKinds = new Set<string>();
+  return items.map((item, index) => {
+    const fact = validateFact({ item, index, service, capability: { provides }, valueKinds });
+    if (fact.factType !== "value") throw new Error(service + ": Expected a ValueFact");
+    return fact;
+  });
 }
 
 function factBytes(fact: Fact, label: string): number {

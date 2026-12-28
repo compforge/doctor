@@ -1,3 +1,4 @@
+import { appendState } from "../command/state";
 import { invokeExtension } from "./extension";
 import { TRACE_RESOLVE_KIND, requireTraceResolveExtension, traceResolveOutput } from "@compforge/doctor-plugin";
 import type {
@@ -7,7 +8,7 @@ import type {
   ServiceDefinition,
 } from "@compforge/doctor-plugin";
 import type { CommandContext } from "../command";
-import { defineExecutionRecord } from "../command/context";
+import { defineStateKey } from "../command/context";
 import type { Executor, KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 
 import { useLogger } from "../terminal/log";
@@ -36,7 +37,7 @@ export interface ResolvedPluginTraceId {
   sourceId?: string;
 }
 
-const traceResolutions = defineExecutionRecord<{
+const traceResolutions = defineStateKey<{
   resolutions: readonly ResolvedPluginTraceId[]; failures: readonly string[];
 }>("trace.identity-resolution");
 
@@ -77,7 +78,7 @@ export async function resolvePluginTraceIds(
     providers.map(({ service, extension }) => [service.name, extension.id])])];
   const reused = new Set<string>();
   for (const id of bizIds) {
-    const cached = opts.commandContext?.latestRecord(traceResolutions, scope(id));
+    const cached = opts.commandContext?.state.latest(traceResolutions, scope(id));
     if (!cached) continue;
     reused.add(id);
     unresolved.delete(id);
@@ -157,7 +158,7 @@ export async function resolvePluginTraceIds(
   }
 
   for (const id of bizIds) {
-    if (!reused.has(id)) opts.commandContext?.record(traceResolutions, scope(id), {
+    if (!reused.has(id) && opts.commandContext) appendState(opts.commandContext, traceResolutions, scope(id), {
       resolutions: resolutions.filter(item => item.bizId === id), failures: failures.get(id)!,
     });
     if (!resolutions.some(item => item.bizId === id)) unresolved.add(id);

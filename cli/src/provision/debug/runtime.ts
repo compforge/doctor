@@ -1,5 +1,6 @@
+import { appendState } from "../../command/state";
 import {
-  defineExecutionRecord,
+  defineStateKey,
   type CommandContext,
 } from "../../command";
 import type { DebugCapability } from "../../infra/target/debug";
@@ -12,7 +13,7 @@ export interface CreatedDebugEnvironment {
   readonly capabilities: readonly DebugCapability[];
 }
 
-const createdDebugEnvironment = defineExecutionRecord<CreatedDebugEnvironment>(
+const createdDebugEnvironment = defineStateKey<CreatedDebugEnvironment>(
   "debug.environment.created",
 );
 
@@ -26,12 +27,12 @@ export function recordCreatedDebugEnvironment(
   context: CommandContext,
   environment: CreatedDebugEnvironment,
 ): void {
-  context.record(createdDebugEnvironment, debugTargetScope(environment), environment);
+  appendState(context, createdDebugEnvironment, debugTargetScope(environment), environment);
 }
 
 export function latestCreatedDebugEnvironment(
   context: CommandContext,
   target: Pick<CreatedDebugEnvironment, "namespace" | "pod" | "targetContainer">,
 ): CreatedDebugEnvironment | undefined {
-  return context.latestRecord(createdDebugEnvironment, debugTargetScope(target));
+  return context.state.latest(createdDebugEnvironment, debugTargetScope(target));
 }

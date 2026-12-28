@@ -84,7 +84,7 @@ export function defineCommand<Input extends CommandInput, Output, Prepared = Inp
                 context.artifacts.add(result.artifacts);
                 if (result.status === CommandStatus.Cancelled) context.cancel();
                 return completed;
-              }, context.clients, { command: spec.name, diagnostics });
+              }, context.clients, { owner: context, command: spec.name, diagnostics });
             } catch (error) {
               if (nested && error instanceof CommandAbortError) {
                 recordExecutionDiagnostics(diagnostics);

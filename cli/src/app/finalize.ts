@@ -72,7 +72,7 @@ export async function finalizeCommand<Input extends CommandInput, Output>(input:
   if (renderer.failures.length && code !== 130) code = 1;
   serialized.annotate({
     source: { command: input.spec.name.replace(/^doctor\s+/, ""), profile: input.context.profile.name, plugin: input.context.pluginIdentity,
-      targets: input.context.records(kubernetesTargetRecord, []) },
+      targets: input.context.state.list(kubernetesTargetRecord, []) },
     render: { status: renderer.failures.length ? "failed" : "ok",
       errors: renderer.failures.map(item => ({ command: item.command, reason: String(item.error) })) },
   });

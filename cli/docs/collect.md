@@ -60,7 +60,9 @@ Probe 回答“针对已确认目标，本次主动观察到了什么”。Core 
 Service Probe。领域先显式选择可公开的 Fact、Service scope、`factPath` 与 value shape，再由共享
 Service Evidence adapter 保留原始 `kind + schemaVersion + producer` 并形成公共投影；adapter 不递归遍历
 Evidence，也不把 Fact payload 的子对象派生成新的伪 Fact。当前选出的公共 Fact 不再按 Service、producer
-或 kind 过滤；所有 Probe 共享同一份深冻结快照，只能消费，不能修改或追加 Fact。
+或 kind 过滤；同批 Probe 经 `context.evidence` 读取深冻结快照。
+`workload.inspect` 在目标发现后贡献的事实也进入该投影。跨 Service 消费只涉及当前范围已取得的数据。
+显式依赖的 Core Probe 可以读取已完成的上游结果，Detector 读取最终选定的 Facts 和 Observations。
 
 Probe 是一次执行原语：可以使用 Core 提供的 Target-scoped infra 和授权入口，但不拥有 Command 的循环、
 并发、预算、停止条件或 Evidence。Observation 只陈述某个探测时间点或时间窗口看到的状态，不能默认

@@ -1,3 +1,6 @@
+import { immutableIntermediate, withEvidence } from "../../../command/state";
+import { immutableServiceEvidence } from "../../../plugin/evidence";
+import { projectDataResults } from "../detector";
 import { normalizeInspectSources, boundInspectSources } from "../../../plugin/inspect-sources";
 import type {
   Identity,
@@ -53,7 +56,7 @@ function completedResults(
     serviceResults.push(result.result);
     completed.set(result.service, serviceResults);
   }
-  return completed;
+  return new Map([...completed].map(([service, entries]) => [service, immutableIntermediate(entries)]));
 }
 
 function relationTargets(result: CollectedDataInspectResult): readonly Identity[] {
@@ -86,10 +89,10 @@ async function queryIdentities(input: {
   stage: DataStage;
   identities: readonly Identity[];
   ctx: DataCommandContext;
-  results: ReadonlyMap<string, readonly ServiceInspectResult[]>;
+  upstream: readonly DataInspectResult[];
   remaining: RemainingFactBudget;
 }): Promise<DataInspectResult[]> {
-  const { declared, stage, identities, ctx, results, remaining } = input;
+  const { declared, stage, identities, ctx, upstream, remaining } = input;
   if (!identities.length) return [];
   // Bound provider statements as well as retained evidence (e.g. SQL UNION/IN clauses).
   if (identities.length > 32) {
@@ -109,7 +112,11 @@ async function queryIdentities(input: {
   ));
   ctx.command.signal.throwIfAborted();
   const capability = declared.extension;
-  const outcomes = await queryDataIdentities(ctx, declared.name, capability, pluginContext, identities.map(identity => ({ identity, results, budget, ...(ctx.config.timeWindow ? { constraints: { timeWindow: ctx.config.timeWindow } } : {}) })));
+  const results = completedResults(upstream);
+  const evidence = immutableServiceEvidence(projectDataResults(upstream, ctx.pluginId));
+  const outcomes = await withEvidence(ctx.command, evidence, () =>
+    queryDataIdentities(ctx, declared.name, capability, { ...pluginContext, evidence },
+      identities.map(identity => immutableIntermediate({ identity, results, budget, ...(ctx.config.timeWindow ? { constraints: { timeWindow: ctx.config.timeWindow } } : {}) }))));
   return outcomes.map(outcome => {
     try {
       if (outcome.status === "failed") {
@@ -220,7 +227,7 @@ async function collectExpansionResults(input: {
       });
       const queryResults = await queryIdentities({
         declared, stage: "expand", identities: pending.map(item => item.identity),
-        ctx, results: completedResults(results), remaining
+        ctx, upstream: results, remaining
       });
       results.push(...queryResults);
       for (const queryResult of queryResults) {
@@ -271,7 +278,6 @@ export async function collectDataInspectResults(input: {
   });
   collected.push(...expansion.results);
   const expansionResults = [...expansion.results];
-  const completedExpansionResults = completedResults(expansionResults);
   for (const declared of declaredServices) {
     const service = declared.name;
     const unavailable = dataServiceUnavailable(declared.name, inspectionFacts);
@@ -289,7 +295,7 @@ export async function collectDataInspectResults(input: {
     ));
     const results = await queryIdentities({
       declared, stage: "provide", identities, ctx,
-      results: completedExpansionResults, remaining
+      upstream: expansionResults, remaining
     });
     collected.push(...results);
     recordStage(ctx, "provide", service, results, reusable);

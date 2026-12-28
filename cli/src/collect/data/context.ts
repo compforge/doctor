@@ -20,6 +20,7 @@ export interface PreparedDataCommand {
 
 /** Data command 的完整执行作用域；同一个对象继续交给 Capability、Inspect 与 Probe。 */
 export interface DataCommandContext extends PreparedDataCommand {
+  readonly pluginId: string;
   pluginContexts: Readonly<Record<string, PluginContext>>;
   bundle: EvidenceBundle;
   log: (line: string) => void;
