@@ -1,3 +1,4 @@
+import { appendState } from "./state";
 import { isInteractive } from "../terminal/policy";
 
 import { useLogger } from "../terminal/log";
@@ -27,7 +28,7 @@ import {
 } from "../terminal/kubernetes-access";
 import {
   defineCommandDecision,
-  defineExecutionRecord,
+  defineStateKey,
   resolveKubernetesCommandContext,
   type CommandContext,
 } from "./context";
@@ -64,7 +65,7 @@ export interface KubernetesCommandConfig {
 }
 
 /** Resolved targets are recorded where selection occurs, never reconstructed by Delivery. */
-export const kubernetesTargetRecord = defineExecutionRecord<KubernetesCommandConfig["kubernetes"]>("kubernetes.targets");
+export const kubernetesTargetRecord = defineStateKey<KubernetesCommandConfig["kubernetes"]>("kubernetes.targets");
 
 /** Composite commands reuse one namespace decision; each collector still owns its domain Config. */
 const kubernetesNamespaceDecision = defineCommandDecision<ResolvedNamespace | undefined>(
@@ -142,7 +143,7 @@ export async function resolveKubernetesCommandConfig(
       namespaceSource: namespace.source,
     },
   };
-  commandContext?.record(kubernetesTargetRecord, [], resolved.kubernetes);
+  if (commandContext) appendState(commandContext, kubernetesTargetRecord, [], resolved.kubernetes);
   return resolved;
 }
 

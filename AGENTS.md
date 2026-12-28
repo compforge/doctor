@@ -26,6 +26,19 @@ Doctor 的诊断范围从通用信号逐步深入到业务语义：Collect 汇�
 通用能力与 Plugin 的业务 capability 协作形成 Evidence 和报告；无法预先固化路径的开放式问题交给
 Doctor Chat，由通用 Agent runtime 使用当前 Plugin 随版本交付的 Skill。
 
+## Command 的执行与数据共享
+
+Command 编排诊断过程，后续步骤复用已完成步骤的结果。按用途区分三类数据。
+
+- **Decisions** 保存用户意图和执行选择，同一作用域内只决策一次。
+- **CommandState** 保留本轮执行需要的中间状态。归档只选取必要的执行元数据。
+- **Evidence** 积累可追溯的事实、观测和采集缺口，供后续步骤、诊断判断和离线报告使用。
+
+Core 的普通诊断步骤和 Plugin Service 都只读当前作用域的快照，通过返回值贡献新证据。
+Engine 负责校验、追加和发布，保留已有证据及来源。同批并行步骤读取相同的上游结果，有先后依赖时显式声明。
+Service 拥有业务语义，同一 Plugin 内可以跨 Service 复用获准的证据。隔离不同环境、请求和 Plugin 的数据，
+共享证据不扩大采集范围或授予额外访问权限。详见 [Command 执行与输出](cli/docs/command.md#context-与调用归属)。
+
 ## 排查主线
 
 Doctor 围绕系统运行过程提供三个入口，组成从主动巡检、运行回顾到问题取证的一套排查工具：

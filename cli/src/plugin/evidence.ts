@@ -1,7 +1,7 @@
 import type {
   Fact as PluginFact,
   Identity,
-  ServiceEvidence,
+  Evidence as PublicEvidence,
   ServiceEvidenceFact,
   ServiceEvidenceObservation,
   WorkloadInstance,
@@ -120,15 +120,8 @@ export function projectPluginServiceEvidenceObservation(input: {
 }
 
 /** Freeze the complete projected Evidence before it crosses into a Service Detector. */
-export function immutableServiceEvidence(evidence: ServiceEvidence): ServiceEvidence {
+export function immutableServiceEvidence(evidence: PublicEvidence): PublicEvidence {
   return immutableJson(evidence, "Service Evidence");
-}
-
-/** Freeze the complete Inspect result before it crosses from Core into a Service Probe. */
-export function immutableServiceProbeFacts(
-  facts: readonly ServiceEvidenceFact[],
-): readonly ServiceEvidenceFact[] {
-  return immutableJson(facts, "Service Probe Facts");
 }
 
 function freezeDeep(value: unknown): unknown {

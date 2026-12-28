@@ -1,7 +1,10 @@
+import { inCommandScope } from "../src/command/execution-scope";
+import { CommandContext } from "../src/command";
+import { withEvidence } from "../src/command/state";
 import { expect, test } from "bun:test";
 import type { Fact as PluginFact } from "@compforge/doctor-plugin";
 import {
-  immutableServiceProbeFacts,
+  immutableServiceEvidence,
   projectPluginServiceEvidenceFact,
   projectPluginServiceEvidenceObservation,
   projectServiceEvidenceFact,
@@ -103,15 +106,38 @@ test("Service Probe Facts 只在跨边界时 JSON 化并深冻结", () => {
   const source = collectedFact("inspect.service-targets", "service-targets", {
     services: { api: { ready: true } },
   });
-  const facts = immutableServiceProbeFacts([projectServiceEvidenceFact({
+  const facts = immutableServiceEvidence({ observations: [], facts: [projectServiceEvidenceFact({
     factPath: "serviceTargets",
     services: ["api"],
     source,
     value: source,
-  })]);
+  })] }).facts;
 
   expect(Object.isFrozen(facts)).toBe(true);
   expect(Object.isFrozen(facts[0])).toBe(true);
   expect(Object.isFrozen(facts[0]?.value)).toBe(true);
   expect(Object.isFrozen(source)).toBe(false);
+});
+
+test("concurrent request snapshots never leak across branches, roots or rejected calls", async () => {
+  const root = new CommandContext({});
+  const other = new CommandContext({});
+  const run = (id: string) => withEvidence(root, immutableServiceEvidence({
+    observations: [], facts: [projectServiceEvidenceFact({ factPath: "target", services: ["api"],
+      source: collectedFact("target", "inspect", {}), value: { id } })],
+  }), async () => {
+    await Promise.resolve();
+    await inCommandScope(root.runSignal, async () => {
+      expect(root.evidence.facts).toHaveLength(0);
+    }, root.clients, { owner: root });
+    expect(other.evidence.facts).toHaveLength(0);
+    expect(root.evidence.facts[0]?.value).toEqual({ id });
+    if (id === "a") throw new Error("request failed");
+    return id;
+  });
+  const results = await Promise.allSettled([run("a"), run("b")]);
+  expect(results[0]).toMatchObject({ status: "rejected", reason: new Error("request failed") });
+  expect(results[1]).toEqual({ status: "fulfilled", value: "b" });
+  expect(root.evidence.facts).toHaveLength(0);
+  await Promise.all([root.disposeClients(), other.disposeClients()]);
 });

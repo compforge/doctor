@@ -13,7 +13,9 @@ import { reportError } from "../../app/error-report";
 import { DOCTOR_CLI_VERSION } from "../../app/version";
 import type { CommandContext } from "../../command";
 import { CommandStatus, commandOutcome, resolveKubernetesCommandContext, type CommandResult } from "../../command";
-import { immutableServiceProbeFacts } from "../../plugin/evidence";
+import { workloadInspects } from "./fact/workload";
+import { withEvidence } from "../../command/state";
+import { immutableServiceEvidence } from "../../plugin/evidence";
 import {
   enforceKubernetesAccess,
   requireKubernetesChannel,
@@ -174,6 +176,7 @@ export async function runCollectInspect(
       deploymentConfiguration: facts.deploymentConfiguration,
       dependencyTargets: facts.dependencyTargets,
       lifecycleSignals: facts.lifecycleSignals,
+      ...(facts.workloadFacts && { workloadFacts: facts.workloadFacts }),
     } : {},
     params: {
       time_window: config.timeWindow,
@@ -299,22 +302,22 @@ export async function runCollectInspect(
       config,
       signal: commandContext.signal,
       checkpointPartialFacts: snapshot => { facts = snapshot; writeCollection(); },
-      inspects: [makeServiceTargetsInspect(config, plugin.services)],
+      inspects: [makeServiceTargetsInspect(config, plugin.services),
+        ...(scope.plugins ? workloadInspects(config, plugin.services, plugin.id) : [])],
+      withFacts: (snapshot, run) => withEvidence(commandContext, immutableServiceEvidence({
+        facts: projectInspectServiceFacts(snapshot, config.services), observations: [],
+      }), run),
       planProbes: (collectedFacts) => {
         if (scope.env) {
           const { missing } = containerEnvironmentTargets(collectedFacts);
           if (missing.length) bundle.addResult({ id: "inspect-environment-targets", title: "无法读取的 Pod Env",
             risk: "observe", status: "unavailable", reason: missing.join("；") });
         }
-        const probeFacts = immutableServiceProbeFacts(
-          projectInspectServiceFacts(collectedFacts, config.services),
-        );
         probesPlanned = true;
         return makeInspectProbes(
           collectedFacts,
           config,
           plugin.services,
-          probeFacts,
         ).map(probe => ({ ...probe, onCancelled: (_ctx: InspectCommandContext, started: boolean) => bundle.addResult({
           id: probe.id, title: probe.id, risk: "observe", status: started ? "unavailable" : "skipped", reasonCode: "cancelled", reason: "采集已取消",
         }) }));

@@ -7,7 +7,7 @@ import { makeSecretConfigurationProbe } from "./secret-configuration";
 import { makeFileConfigurationProbe } from "./file-configuration";
 import { workloadProbeProviders } from "../../../plugin/workload-extensions";
 import type { Probe } from "../../protocol";
-import type { ServiceCatalog, ServiceEvidenceFact } from "@compforge/doctor-plugin";
+import type { ServiceCatalog } from "@compforge/doctor-plugin";
 import type {
   InspectCommandContext,
   InspectConfig,
@@ -24,16 +24,15 @@ export function makeInspectProbes(
   facts: InspectFacts,
   config: InspectConfig,
   catalog: ServiceCatalog,
-  probeFacts: readonly ServiceEvidenceFact[],
 ): Array<Probe<InspectObservation, InspectFacts, InspectConfig, InspectCommandContext>> {
   const scope = inspectCollectionScope(config);
   const serviceProbes = (scope.plugins ? config.services : []).flatMap((serviceName) => {
     const service = catalog.find(serviceName);
     const extensions = (service?.extensions ?? []).filter(extension => extension.kind === INSPECT_PROBE_KIND)
-      .map(extension => makePluginInspectProbe(service!, requireInspectProbeExtension(extension), probeFacts));
+      .map(extension => makePluginInspectProbe(service!, requireInspectProbeExtension(extension)));
     const workloads = workloadProbeProviders(catalog, serviceName)
       .filter(({ service, extension }) => !config.bizId || service.workloads.some(workload => workload.name === extension.workload))
-      .map(({ service, extension }) => makePluginWorkloadProbe(service, extension, probeFacts));
+      .map(({ service, extension }) => makePluginWorkloadProbe(service, extension));
     return [...extensions, ...workloads];
   });
   const probes: Array<Probe<InspectObservation, InspectFacts, InspectConfig, InspectCommandContext>> = [

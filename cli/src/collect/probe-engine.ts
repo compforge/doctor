@@ -1,3 +1,4 @@
+import { freezeFacts } from "./inspect-engine";
 import { traceStep } from "../command/execution-trace";
 import { currentCommandSignal, recordExecutionFailure } from "../command/execution-scope";
 import type {
@@ -84,6 +85,7 @@ export async function runProbes<Observation extends ObservationMeta, Facts, Conf
     const progress: UpstreamProbeResult<Observation>[] = (probe.dependsOn ?? []).map(
       (probeId) => results.get(probeId)!,
     );
+    freezeFacts(progress);
     const evaluation = probe.evaluate(facts, config, progress);
     if (!evaluation.runnable) {
       if (evaluation.status === "unnecessary") {

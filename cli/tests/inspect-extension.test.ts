@@ -1,3 +1,10 @@
+import { ENDPOINTS_KIND, endpointFact, readEndpoints, selectFacts, withSummary, type WorkloadInspectExtension, type Evidence } from "@compforge/doctor-plugin";
+import { endpointFromUrl } from "@compforge/harness-toolbox/endpoint";
+import { workloadInspects } from "../src/collect/inspect/fact/workload";
+import { projectInspectServiceFacts } from "../src/collect/inspect/detector";
+import { immutableServiceEvidence } from "../src/plugin/evidence";
+import { withEvidence } from "../src/command/state";
+import { runInspects } from "../src/collect/inspect-engine";
 import { expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -47,11 +54,11 @@ for (const status of ["ok", "partial", "unavailable"] as const) {
       bundle: new EvidenceBundle(directory), log: () => {},
     };
     try {
-      const scheduled = makeInspectProbes(facts, ctx.config, catalog, []);
+      const scheduled = makeInspectProbes(facts, ctx.config, catalog);
       expect(scheduled.filter(item => item.id.startsWith("plugin-inspect"))).toHaveLength(1);
-      expect(makeInspectProbes(facts, { ...ctx.config, field: "image" }, catalog, []).some(item => item.id.startsWith("plugin-inspect"))).toBe(false);
-      expect(makeInspectProbes(facts, ctx.config, createServiceCatalog([{ ...service, extensions: [] }]), []).some(item => item.id.startsWith("plugin-inspect"))).toBe(false);
-      const observations = await makePluginInspectProbe(service, extension, []).run(ctx, facts, ctx.config, []);
+      expect(makeInspectProbes(facts, { ...ctx.config, field: "image" }, catalog).some(item => item.id.startsWith("plugin-inspect"))).toBe(false);
+      expect(makeInspectProbes(facts, ctx.config, createServiceCatalog([{ ...service, extensions: [] }])).some(item => item.id.startsWith("plugin-inspect"))).toBe(false);
+      const observations = await makePluginInspectProbe(service, extension).run(ctx, facts, ctx.config, []);
       expect(calls).toBe(1); expect(disposed).toBe(1);
       expect(observations).toMatchObject([{ kind: "plugin-inspect", status, value: { sample: "arm64" }, observationKind: "sample" }]);
       const diagnosis = { evidence: { facts, observations, rows: [] }, findings: [] };
@@ -60,3 +67,67 @@ for (const status of ["ok", "partial", "unavailable"] as const) {
     } finally { opening.mockRestore(); await managed.dispose(); rmSync(directory, { recursive: true, force: true }); }
   });
 }
+
+test("workload.inspect publishes selected instance facts to another Service, with failed siblings isolated", async () => {
+  const command = new CommandContext({});
+  const directory = mkdtempSync(join(tmpdir(), "inspect-facts-"));
+  const opening = spyOn(contexts, "openPluginContext").mockImplementation(async (_, kube, options) =>
+    contexts.createPluginContext(undefined, kube, { ...options, environment: { kind: "host", name: "test" } }));
+  let disposed = 0;
+  let observed: Evidence | undefined;
+  const discovery: WorkloadInspectExtension = {
+    id: "resolve", kind: "workload.inspect", workload: "main", provides: [ENDPOINTS_KIND, "version"], access: {},
+    run: withSummary({ title: "Dependencies", fields: [] }, async (context, { instance }) => {
+      context.onDispose(() => { disposed++; });
+      expect(context.evidence).toBe(command.evidence);
+      expect(readEndpoints(context.evidence).map(item => item.host)).toEqual(["static.example"]);
+      const endpoint = endpointFromUrl("https://dynamic.example/path?token=secret", { name: "storage" });
+      return [endpointFact([endpoint]), { factType: "value", schemaVersion: 1,
+        kind: instance.pod === "bad" ? "undeclared" : "version", value: { build: "v1" } }];
+    }),
+  };
+  const probe = defineInspectProbeExtension({
+    id: "check", kind: "inspect.probe", access: {}, produces, run: async context => {
+      observed = context.evidence;
+      return { status: "ok", value: new Reading("done") };
+    },
+  });
+  const component = { name: "app", repository: { forge: { name: "test" }, path: "app" } };
+  const workload = { platform: "kubernetes", name: "main", location: { kind: "service", name: "api" } } as const;
+  const catalog = createServiceCatalog([
+    { name: "provider", component, workloads: [workload], extensions: [discovery] },
+    { name: "consumer", component, workloads: [], extensions: [probe], endpoints: [endpointFromUrl("http://static.example")] },
+    { name: "excluded", component, workloads: [], endpoints: [endpointFromUrl("http://excluded.example")] },
+  ]);
+  const pods = ["good", "bad"].map(pod => ({ instance: { platform: "kubernetes" as const, environment: "test", workload: "main",
+    namespace: "demo", uid: pod + "-uid", pod, container: "app" }, pod, phase: "Running", serviceAccountName: "default", conditions: [], containers: [] }));
+  const config = { namespace: "demo", namespaceSource: "flag", services: ["provider", "consumer"], servicesExplicit: true,
+    format: "bundle", reportName: "inspect", profileName: "test", kube: { namespace: "demo" } } as const;
+  const ctx: InspectCommandContext = {
+    command, config: { ...config, services: [...config.services] }, bundle: new EvidenceBundle(directory), log: () => {},
+    executor: {} as InspectCommandContext["executor"], authorization: {} as InspectCommandContext["authorization"],
+    resources: async () => { throw new Error("unexpected read"); }, exec: async () => { throw new Error("unexpected exec"); },
+  };
+  try {
+    const snapshot = await runInspects<InspectFacts, InspectCommandContext>([
+      { id: "service-targets", run: async () => ({ ...facts, serviceTargets: collectedFact("inspect.service-targets", "service-targets",
+        { services: { provider: { service: "provider", workloads: { main: { ...workload, deployments: [], unavailableDeployments: [],
+          probes: [], podRuntime: collectedFact("inspect.workload-pods", "service-targets", { pods }) } } } } }) }) },
+      ...workloadInspects(ctx.config, catalog, "test"),
+    ], ctx);
+    const evidence = immutableServiceEvidence({ facts: projectInspectServiceFacts(snapshot, ctx.config.services), observations: [] });
+    await withEvidence(command, evidence, () => makePluginInspectProbe(catalog.find("consumer")!, probe).run(ctx, snapshot, ctx.config, []));
+    expect(observed).toBe(evidence);
+    expect(command.evidence.facts).toHaveLength(0);
+    expect(readEndpoints(evidence).map(item => item.host)).toEqual(["static.example", "dynamic.example"]);
+    expect(readEndpoints(evidence, { service: "provider", workload: "main", instanceUid: "good-uid" })[0]?.name).toBe("storage");
+    expect(readEndpoints(evidence, { service: "consumer" })).toHaveLength(1);
+    expect(selectFacts(evidence, { kind: "version" })[0]).toMatchObject({
+      producer: { origin: "plugin", plugin: "test", service: "provider", id: "resolve" }, factPath: "workloadFacts.items.2",
+    });
+    expect(JSON.stringify(snapshot)).not.toContain("secret");
+    expect(selectFacts(evidence, { instanceUid: "bad-uid" })).toHaveLength(0);
+    expect(ctx.bundle.getSteps().some(step => step.status === "unavailable")).toBeTrue();
+    expect(disposed).toBe(2);
+  } finally { opening.mockRestore(); await command.disposeClients(); rmSync(directory, { recursive: true, force: true }); }
+});

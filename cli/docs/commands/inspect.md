@@ -59,10 +59,16 @@ Detector 使用 `[Pod时间 − Host接收时间, Pod时间 + 精度 − Host发
 HTML/Markdown 展示每个 Pod 的偏差、误差、RTT 和采样状态，原始样本进入证据包。
 `--field` 的定向查询不执行时钟采样或相关 Detector。
 
+## Service 运行态事实
+
+完整 Inspect 在目标发现后、Probe 之前运行所选 Service 的 `workload.inspect`。
+静态 Endpoint 和实例返回的 Fact 统一保存到 `workloadFacts.items`，按来源在采集包的 Service 导航中索引。
+指定 `--field` 时跳过这一步。接口约定见 [实例事实与共享证据](../extension.md#实例事实与共享证据plugin-api-31)。
+
 ## Service 按需探测
 
 Service 在 `extensions` 注册 `inspect.probe`，通过 `produces` 声明 ValueCodec 与 Observation 身份。
-完整 Inspect（含 Collect）在 Facts 收集后对每个选中 Service 的每个 extension 调用一次，传入已有 Facts。
+完整 Inspect（含 Collect）在 Facts 收集后对每个选中 Service 的每个 extension 调用一次，通过 `context.evidence` 读取已有 Facts。
 未注册时不执行；`--field` 定向查询也不执行。提供方拥有目标解析、采样数量、工具调用和 Value 摘要，
 目标不必是 Workload。逐 Pod 执行的检查继续使用 `workload.probe`。
 

@@ -21,7 +21,7 @@ import type {
 } from "./model";
 import type {
   ServiceCatalog,
-  ServiceEvidence,
+  Evidence as PublicEvidence,
   ServiceEvidenceFact,
   ServiceEvidenceObservation,
 } from "@compforge/doctor-plugin";
@@ -164,6 +164,7 @@ export function projectInspectServiceFacts(
   services: readonly string[],
 ): ServiceEvidenceFact[] {
   return [
+    ...(facts.workloadFacts?.status === "collected" ? facts.workloadFacts.items : []),
     projectServiceEvidenceFact({
       factPath: "serviceTargets",
       services,
@@ -195,7 +196,7 @@ export function projectInspectServiceEvidence(
   evidence: InspectEvidence,
   plugin: string,
   services: readonly string[],
-): ServiceEvidence {
+): PublicEvidence {
   return {
     facts: projectInspectServiceFacts(evidence.facts, services),
     observations: evidence.observations.flatMap<ServiceEvidenceObservation>((observation) => {

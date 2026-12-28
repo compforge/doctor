@@ -32,6 +32,8 @@ export interface CollectEngineInput<
   checkpointPartialFacts?: (facts: Readonly<Partial<Facts>>) => void | Promise<void>;
   /** Persist the complete frozen Facts snapshot before any Probe is planned or run. */
   checkpointFacts?: (facts: Readonly<Facts>) => void | Promise<void>;
+  /** Bind a domain-approved read-only snapshot for Core and Plugin steps in this invocation. */
+  withFacts?: <T>(facts: Readonly<Facts>, run: () => Promise<T>) => Promise<T>;
   /** Probe planning starts only after every Inspect has completed and Facts are deeply frozen. */
   planProbes: (
     facts: Readonly<Facts>,
@@ -102,7 +104,7 @@ export async function runDiagnosis<
 >): Promise<Diagnosis<DomainEvidence, DomainFinding>> {
   // ctx 到 probe 为止。后续阶段只能从可持久化、可引用的 facts / evidence 推导。
   const observations = await runProbes(probes, ctx, facts, config, log, signal);
-  const evidence = buildEvidence(observations, facts);
+  const evidence = freezeFacts(buildEvidence(observations, facts));
   const findings = signal?.aborted ? [] : await traceStep("collect.detect", { count: detectors.length },
     async () => runDetectors(detectors, evidence));
   return { evidence, findings };
@@ -130,6 +132,7 @@ export async function runCollect<
   inspects,
   checkpointFacts,
   checkpointPartialFacts,
+  withFacts,
   planProbes,
   log,
   buildEvidence,
@@ -144,7 +147,7 @@ export async function runCollect<
 >): Promise<CollectEngineResult<Facts, DomainEvidence, DomainFinding>> {
   const facts = await runInspects(inspects, ctx, log, signal, checkpointPartialFacts);
   await checkpointFacts?.(facts);
-  const diagnosis = await runDiagnosis({
+  const run = () => runDiagnosis({
     ctx,
     signal,
     facts: facts as Facts,
@@ -154,6 +157,7 @@ export async function runCollect<
     buildEvidence,
     detectors,
   });
+  const diagnosis = await (withFacts ? withFacts(facts, run) : run());
   return { facts, diagnosis };
 }
 
@@ -189,7 +193,7 @@ export async function runCollectBatch<
   await input.checkpointFacts?.(facts);
   const items = await Promise.allSettled(input.items.map(item => pool.run(async () => {
     const projected = item.projectFacts ? freezeFacts(item.projectFacts(facts)) : facts;
-    const diagnosis = await runDiagnosis({
+    const run = () => runDiagnosis({
       ctx: item.ctx,
       signal,
       config: item.config,
@@ -199,6 +203,7 @@ export async function runCollectBatch<
       buildEvidence: input.buildEvidence,
       detectors: input.detectors,
     });
+    const diagnosis = await (input.withFacts ? input.withFacts(projected, run) : run());
     return { facts: projected, diagnosis };
   }, signal)));
   return { facts, items };

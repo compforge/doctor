@@ -5,7 +5,11 @@ import { CommandAbortError, recordCommandError } from "./result";
 import type { ClientManager } from "@compforge/harness-common";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { emptyEvidence, withEvidence } from "./state";
+import type { CommandContext } from "./context";
+
 interface ExecutionScope {
+  owner?: CommandContext;
   signal: AbortSignal;
   diagnostics: ExecutionDiagnostic[];
   clients?: Pick<ClientManager, "get" | "create">;
@@ -24,6 +28,8 @@ export function currentCommandSignal(clients?: ExecutionScope["clients"]): Abort
 export function withRunSignal<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
   return execution.run({ ...execution.getStore()!, signal }, run);
 }
+
+export function currentCommandContext() { return execution.getStore()?.owner; }
 
 export function currentCommandClients(): Pick<ClientManager, "get" | "create"> | undefined {
   return execution.getStore()?.clients;
@@ -45,12 +51,12 @@ export function recordExecutionDiagnostics(diagnostics: readonly ExecutionDiagno
 }
 
 export async function inCommandScope<T>(signal: AbortSignal, work: () => Promise<T>, clients?: Pick<ClientManager, "get" | "create">,
-  options: { command?: string; diagnostics?: ExecutionDiagnostic[]; cleanupTimeoutMs?: number } = {}): Promise<T> {
-  const scope: ExecutionScope = { signal, clients, diagnostics: options.diagnostics ?? [], disposers: new Set() };
+  options: { owner?: CommandContext; command?: string; diagnostics?: ExecutionDiagnostic[]; cleanupTimeoutMs?: number } = {}): Promise<T> {
+  const scope: ExecutionScope = { owner: options.owner, signal, clients, diagnostics: options.diagnostics ?? [], disposers: new Set() };
   return execution.run(scope, async () => {
     let failed = false;
     let failure: unknown;
-    try { return await work(); }
+    try { return await (scope.owner ? withEvidence(scope.owner, emptyEvidence, work) : work()); }
     catch (error) {
       if (options.command) recordCommandError(error, options.command);
       failed = true;

@@ -1,3 +1,5 @@
+import { immutableServiceEvidence } from "../plugin/evidence";
+import type { Evidence } from "@compforge/doctor-plugin";
 import { HEALTH_SCOPES, healthCheckScope, type HealthCheckExtension, type HealthScope, type HealthProbeResult, type HealthCheckQuery } from "@compforge/doctor-plugin";
 import { diagnosticMessage } from "../command/diagnostic";
 import type { HealthProvider } from "./extensions";
@@ -17,7 +19,8 @@ export interface HealthResult { checkedAt: string; query: HealthCheckQuery; prov
 export interface HealthActions {
   signal: AbortSignal; stopped(): boolean;
   selectBusinessProviders(providers: readonly HealthProvider[]): Promise<readonly HealthProvider[] | undefined>;
-  run(provider: HealthProvider, check: HealthCheckExtension, checkpoint: (result: Partial<HealthCheckResult>) => void): Promise<Partial<HealthCheckResult>>;
+  run(provider: HealthProvider, check: HealthCheckExtension, checkpoint: (result: Partial<HealthCheckResult>) => void,
+    evidence: Evidence): Promise<Partial<HealthCheckResult>>;
   show(result: HealthResult): void;
 }
 /** @spec Run one scope across all Services before the next; stopping preserves completed evidence and every unstarted declaration. */
@@ -48,6 +51,13 @@ export async function runHealthSession(providers: readonly HealthProvider[], que
       }
       selected = [...selection];
     }
+    // @rule A scope consumes only completed checks in earlier scopes. Exclude case payloads and live checkpoints.
+    const evidence = immutableServiceEvidence({ facts: [], observations: result.providers.flatMap(provider =>
+      provider.checks.flatMap(check => check.finishedAt && check.evidence ? [{
+        id: provider.namespace + "/" + check.id, services: [provider.name], probe: check.id,
+        producer: { origin: "core" as const, id: "health" }, kind: "health.check", schemaVersion: 1,
+        value: { scope: check.scope, status: check.status, observedAt: check.finishedAt, evidence: check.evidence },
+      }] : [])) });
     for (const [index, provider] of providers.entries()) {
       if (!selected.includes(provider)) continue;
       for (const [checkIndex, extension] of provider.checks.entries()) {
@@ -56,7 +66,7 @@ export async function runHealthSession(providers: readonly HealthProvider[], que
         const check = result.providers[index]!.checks[checkIndex]!;
         const save = (update: Partial<HealthCheckResult>) => { Object.assign(check, update); actions.show(result); };
         check.startedAt = new Date().toISOString();
-        try { save(await actions.run(provider, extension, save)); }
+        try { save(await actions.run(provider, extension, save, evidence)); }
         catch (error) { save({ status: actions.signal.aborted ? "cancelled" : "unavailable", summary: diagnosticMessage(error) }); }
         check.finishedAt = new Date().toISOString(); actions.show(result);
       }

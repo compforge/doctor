@@ -1,4 +1,4 @@
-import { INSPECT_PROBE_KIND, requireInspectProbeExtension } from "@compforge/doctor-plugin";
+import { WORKLOAD_INSPECT_KIND, requireWorkloadInspectExtension, INSPECT_PROBE_KIND, requireInspectProbeExtension } from "@compforge/doctor-plugin";
 import { connectionDataSources, isFileDataSource, isLogDataSource, isSecretDataSource } from "@compforge/doctor-plugin";
 import { vdbTargetProviders } from "../datasource/vdb-extension";
 import { workloadProbeProviders } from "./workload-extensions";
@@ -230,6 +230,12 @@ export function validatePluginDefinition(value: unknown, manifest: PluginManifes
   const services = sourceCatalog.services.map(validateService);
   const catalog = createServiceCatalog(services);
   workloadProbeProviders(catalog);
+  for (const { service, extension } of catalog.extensions(WORKLOAD_INSPECT_KIND)) {
+    const inspect = requireWorkloadInspectExtension(extension);
+    if (!service.workloads.some(item => item.name === inspect.workload)) {
+      throw new Error(service.name + "/" + extension.id + ": unknown Workload " + inspect.workload);
+    }
+  }
   for (const { extension } of catalog.extensions(INSPECT_PROBE_KIND)) requireInspectProbeExtension(extension);
   vdbTargetProviders(catalog);
 

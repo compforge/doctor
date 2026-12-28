@@ -50,7 +50,7 @@ export async function collectLogAssociations(opts: CollectDataCliOpts, plugin: P
     const prepared = await prepareDataCommand({ ...opts, services }, plugin.services, command, executor);
     if (!prepared) return { facts, gaps: ["关联查询准备已取消"] };
     const bundle = new EvidenceBundle(directory, dataOutcomes(prepared.providers));
-    inspection = await prepareDataInspection(prepared, bundle, log);
+    inspection = await prepareDataInspection(prepared, plugin.id, bundle, log);
     const collected = await runCollect({
       ctx: inspection.ctx, config: prepared.config, inspects: inspection.inspects, log, signal: command.signal,
       checkpointPartialFacts: snapshot => { facts = { ...facts, ...snapshot }; },

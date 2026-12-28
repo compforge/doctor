@@ -3,7 +3,6 @@ import { validateWorkloadProbeResult } from "@compforge/doctor-plugin";
 import { recordExecutionFailure } from "../../../command/execution-scope";
 import type {
   ServiceDefinition,
-  ServiceEvidenceFact,
   WorkloadProbeExtension,
 } from "@compforge/doctor-plugin";
 import { invokeExtension } from "../../../plugin/extension";
@@ -22,7 +21,6 @@ import type {
 export function makePluginWorkloadProbe(
   service: ServiceDefinition,
   declaration: WorkloadProbeExtension,
-  probeFacts: readonly ServiceEvidenceFact[],
 ): Probe<InspectObservation, InspectFacts, InspectConfig, InspectCommandContext> {
   const id = `plugin-workload-${service.name}-${declaration.workload}-${declaration.id}`;
   const targets = (facts: InspectFacts) => {
@@ -54,7 +52,7 @@ export function makePluginWorkloadProbe(
     }),
     run: async (ctx, facts, config) => {
       const managed = await openPluginContext(ctx.executor, config.kube, {
-        signal: ctx.command.signal,
+        signal: ctx.command.signal, owner: ctx.command,
         service: service,
         capability: declaration,
       });
@@ -72,7 +70,6 @@ export function makePluginWorkloadProbe(
           try {
             const observed = await invokeExtension(declaration, managed, {
               instance: pod.instance,
-              facts: probeFacts,
             });
             validateWorkloadProbeResult(observed.data);
             const result = observed.data;

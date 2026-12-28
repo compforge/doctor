@@ -1,4 +1,5 @@
-import { defineExecutionRecord } from "../../command/context";
+import { appendState } from "../../command/state";
+import { defineStateKey } from "../../command/context";
 import type {
   PluginContext,
   ServiceCatalog,
@@ -31,7 +32,7 @@ export interface DataAccessPreparation {
   close(): Promise<void>;
 }
 
-const accessFailures = defineExecutionRecord<ConfirmedDataServiceTarget>("data.access-failure");
+const accessFailures = defineStateKey<ConfirmedDataServiceTarget>("data.access-failure");
 
 /** Doctor 只注入当前环境与 Service 身份；运行态定位和数据源访问由 Plugin 持有。 */
 export async function prepareDataAccess(
@@ -50,7 +51,7 @@ export async function prepareDataAccess(
     };
     const scope = [JSON.stringify([command.pluginIdentity, config.kube, config.profileName, config.fallbackIdentity,
       config.tenantId, declared.name, declared.extension.id])];
-    const failed = command.latestRecord(accessFailures, scope);
+    const failed = command.state.latest(accessFailures, scope);
     if (failed) { record(failed); continue; }
     const selection = { service: declared.name };
     let context = injectedContexts?.[selection.service];
@@ -62,7 +63,7 @@ export async function prepareDataAccess(
       }
       if (!context) {
         managed = await openPluginContext(executor, config.kube, {
-          databaseIdentity: config.fallbackIdentity,
+          owner: command, databaseIdentity: config.fallbackIdentity,
           service: declared.service,
           capability: declared.extension,
         });
@@ -85,7 +86,7 @@ export async function prepareDataAccess(
           reason: error instanceof Error ? error.message : String(error),
         },
       };
-      command.record(accessFailures, scope, failure);
+      appendState(command, accessFailures, scope, failure);
       record(failure);
     }
   }

@@ -131,3 +131,17 @@ test("interactive skip continues; quit never grants later check approval", async
     expect((await interaction.approve(request)).approved).toBe(false);
   } finally { await context.disposeClients(); }
 });
+
+test("Health shares frozen results across scopes without exposing peer checkpoints", async () => {
+  const providers = healthProviders(plugin([service("a", [probe("first")]), service("b", [probe("second"), probe("last", "deps")])]));
+  const views: string[][] = [];
+  await runHealthSession(providers, {}, {
+    signal: new AbortController().signal, stopped: () => false, selectBusinessProviders: async p => p, show() {},
+    run: async (_, check, save, evidence) => {
+      save({ evidence: { checkpoint: true } });
+      views.push(evidence.observations.map(item => Object.isFrozen(item.value) ? item.probe : "mutable"));
+      return { status: "passed", summary: check.id, evidence: { ok: true } };
+    },
+  });
+  expect(views).toEqual([[], [], ["first", "second"]]);
+});

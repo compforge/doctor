@@ -1,8 +1,9 @@
+import { appendState } from "../src/command/state";
 import { expect, test } from "bun:test";
 import {
   CommandContext,
   defineCommandDecision,
-  defineExecutionRecord,
+  defineStateKey,
 } from "../src/command";
 import {
   resolveUserSelection,
@@ -77,33 +78,50 @@ test("Decision 复用取消结果，异常不会污染后续决策", async () =>
   expect(attempts).toBe(2);
 });
 
-test("ExecutionRecord 按作用域追加保存本次命令产生的中间结果", () => {
+test("CommandState 按作用域追加保存本次命令产生的中间结果", () => {
   const context = new CommandContext({});
-  const createdContainer = defineExecutionRecord<{
+  const createdContainer = defineStateKey<{
     readonly pod: string;
     readonly container: string;
   }>("debug.environment.created");
 
-  context.record(createdContainer, ["default", "app-0"], {
+  appendState(context, createdContainer, ["default", "app-0"], {
     pod: "app-0",
     container: "doctor-debug-1",
   });
-  context.record(createdContainer, ["default", "app-0"], {
+  appendState(context, createdContainer, ["default", "app-0"], {
     pod: "app-0",
     container: "doctor-debug-2",
   });
-  context.record(createdContainer, ["default", "app-1"], {
+  appendState(context, createdContainer, ["default", "app-1"], {
     pod: "app-1",
     container: "doctor-debug-3",
   });
-  const records = context.records(createdContainer, ["default", "app-0"]);
+  const records = context.state.list(createdContainer, ["default", "app-0"]);
   expect(records).toEqual([
     { pod: "app-0", container: "doctor-debug-1" },
     { pod: "app-0", container: "doctor-debug-2" },
   ]);
-  expect(context.latestRecord(createdContainer, ["default", "app-0"]))
+  expect(context.state.latest(createdContainer, ["default", "app-0"]))
     .toEqual({ pod: "app-0", container: "doctor-debug-2" });
 
-  (records as Array<unknown>).pop();
-  expect(context.records(createdContainer, ["default", "app-0"])).toHaveLength(2);
+  expect(() => (records as Array<unknown>).pop()).toThrow();
+  expect(context.state.list(createdContainer, ["default", "app-0"])).toHaveLength(2);
+});
+
+test("CommandState publishes immutable snapshots keyed by identity, decisions are visible after resolution", async () => {
+  const context = new CommandContext({});
+  const key = defineStateKey<{ nested: { value: number } }>("task");
+  const original = { nested: { value: 1 } };
+  appendState(context, key, [], original);
+  original.nested.value = 2;
+  expect(context.state.latest(key, [])?.nested.value).toBe(1);
+  expect(Object.isFrozen(context.state.latest(key, [])?.nested)).toBeTrue();
+  expect(context.state.latest(defineStateKey("task"), [])).toBeUndefined();
+  expect(context.state).not.toHaveProperty("append");
+  const decision = defineCommandDecision<{ target: string }>("choose");
+  await context.decide(decision, ["a"], () => ({ target: "first" }));
+  expect(context.decisions.get(decision, ["a"])).toEqual({ target: "first" });
+  expect(context.decisions.get(decision, ["b"])).toBeUndefined();
+  await context.disposeClients();
 });

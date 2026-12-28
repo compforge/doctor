@@ -1,3 +1,6 @@
+import { currentCommandContext } from "../command/execution-scope";
+import { createCommandState, emptyEvidence } from "../command/state";
+import type { CommandContext } from "../command/context";
 import { traceStep, withPluginAccess } from "../command/execution-trace";
 import { useLogger } from "../terminal/log";
 import { CLEANUP_TIMEOUT_MS, disposeWithinBudget } from "../command/deadline";
@@ -173,6 +176,7 @@ function createKubernetesAccess(
 export type ManagedPluginContext = PluginContext & { dispose(): Promise<void> };
 
 interface PluginContextOptions {
+  owner?: CommandContext;
   command?: PluginContext["command"];
   signal?: AbortSignal;
   environment: ResolvedKubernetesEnvironment | { readonly kind: "host"; readonly name: string };
@@ -323,8 +327,12 @@ export function createPluginContext(
     if (errors.length) throw new AggregateError(errors, "Plugin resource cleanup failed");
   })();
   const unregister = onCommandDispose(dispose);
+  const owner = options.owner ?? currentCommandContext();
   return {
     ...access(signal),
+    state: owner?.state ?? createCommandState(),
+    decisions: owner?.decisions ?? Object.freeze({ get: () => undefined }),
+    evidence: owner?.evidence ?? emptyEvidence,
     command: Object.freeze({ ...options.command }),
     dependencies: options.dependencies ?? {},
     clients: {

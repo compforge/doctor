@@ -38,30 +38,10 @@ export interface CommandProfile {
   readonly value: Profile;
 }
 
-export type CommandScope = readonly (string | number | boolean | null)[];
-
-declare const commandDecisionValue: unique symbol;
-declare const executionRecordValue: unique symbol;
-
-/** A user or command-intent decision made at most once for the same semantic scope. */
-export interface CommandDecision<Value> {
-  readonly name: string;
-  readonly [commandDecisionValue]: (value: Value) => Value;
-}
-
-/** An append-only intermediate result produced during command execution. */
-export interface ExecutionRecord<Value> {
-  readonly name: string;
-  readonly [executionRecordValue]: (value: Value) => Value;
-}
-
-export function defineCommandDecision<Value>(name: string): CommandDecision<Value> {
-  return Object.freeze({ name }) as unknown as CommandDecision<Value>;
-}
-
-export function defineExecutionRecord<Value>(name: string): ExecutionRecord<Value> {
-  return Object.freeze({ name }) as unknown as ExecutionRecord<Value>;
-}
+export { defineStateKey, defineCommandDecision } from "./state";
+export type { StateKey, CommandState, CommandScope, CommandDecisions, CommandDecision } from "@compforge/doctor-plugin";
+import type { CommandDecision, CommandScope } from "@compforge/doctor-plugin";
+import { createCommandState, currentEvidence, immutableIntermediate } from "./state";
 
 function commandScopeKey(scope: CommandScope): string {
   return JSON.stringify(scope);
@@ -107,7 +87,13 @@ export class CommandContext {
   readonly #kubernetes = new WeakMap<Executor, KubernetesCommandContext>();
   readonly #decisions = new Map<object, Map<string, Promise<unknown>>>();
   readonly #runs = new Map<object, Map<string, Promise<unknown>>>();
-  readonly #executionRecords = new Map<object, Map<string, unknown[]>>();
+  readonly state = createCommandState();
+  readonly #resolved = new Map<object, Map<string, unknown>>();
+  readonly decisions = Object.freeze({
+    get: <T>(key: CommandDecision<T>, scope: CommandScope) =>
+      this.#resolved.get(key)?.get(commandScopeKey(scope)) as T | undefined,
+  });
+  get evidence() { return currentEvidence(this); }
 
   constructor(
     readonly inspection: CommandInspection,
@@ -201,7 +187,13 @@ export class CommandContext {
     scope: CommandScope,
     decide: () => Value | Promise<Value>,
   ): Promise<Value> {
-    return this.#memoize(this.#decisions, type, scope, () => traceStep("command.decision", { decision: type.name }, async () => decide()));
+    return this.#memoize(this.#decisions, type, scope, () => traceStep("command.decision", { decision: type.name }, async () => {
+      const value = immutableIntermediate(await decide());
+      const scoped = this.#resolved.get(type) ?? new Map<string, unknown>();
+      this.#resolved.set(type, scoped);
+      scoped.set(commandScopeKey(scope), value);
+      return value;
+    }));
   }
 
   /** Same command and declared scope share one completed result, including partial/failed evidence. */
@@ -231,27 +223,6 @@ export class CommandContext {
     return pending;
   }
 
-  /** Record an intermediate result without turning it into persistent state or Collect Evidence. */
-  record<Value>(type: ExecutionRecord<Value>, scope: CommandScope, value: Value): void {
-    const scoped = this.#executionRecords.get(type) ?? new Map<string, unknown[]>();
-    this.#executionRecords.set(type, scoped);
-    const key = commandScopeKey(scope);
-    const records = scoped.get(key) ?? [];
-    records.push(value);
-    scoped.set(key, records);
-  }
-
-  records<Value>(type: ExecutionRecord<Value>, scope: CommandScope): readonly Value[] {
-    const values = this.#executionRecords.get(type)?.get(commandScopeKey(scope)) ?? [];
-    return [...values] as Value[];
-  }
-
-  latestRecord<Value>(
-    type: ExecutionRecord<Value>,
-    scope: CommandScope,
-  ): Value | undefined {
-    return this.#executionRecords.get(type)?.get(commandScopeKey(scope))?.at(-1) as Value | undefined;
-  }
 }
 
 /** Production commands reuse startup state; injected tests can construct a local fallback. */

@@ -1,5 +1,5 @@
 import { acquisitionFailure } from "../../../command/diagnostic";
-import { validateProbeResult, type ServiceDefinition, type ServiceEvidenceFact, type InspectProbeExtension } from "@compforge/doctor-plugin";
+import { validateProbeResult, type ServiceDefinition, type InspectProbeExtension } from "@compforge/doctor-plugin";
 import { recordExecutionFailure } from "../../../command/execution-scope";
 import { invokeExtension } from "../../../plugin/extension";
 import { openPluginContext } from "../../../plugin/context";
@@ -8,8 +8,7 @@ import { PROBE_RUNNABLE, type Probe } from "../../protocol";
 import type { InspectCommandContext, InspectConfig, InspectFacts, InspectObservation, PluginInspectObservation } from "../model";
 
 /** @spec Core invokes a Service contribution once; only the provider selects targets and interprets acquired data. */
-export function makePluginInspectProbe(service: ServiceDefinition, declaration: InspectProbeExtension,
-  probeFacts: readonly ServiceEvidenceFact[]): Probe<InspectObservation, InspectFacts, InspectConfig, InspectCommandContext> {
+export function makePluginInspectProbe(service: ServiceDefinition, declaration: InspectProbeExtension): Probe<InspectObservation, InspectFacts, InspectConfig, InspectCommandContext> {
   const id = `plugin-inspect-${service.name}-${declaration.id}`;
   const title = `${service.name} · ${declaration.id}`;
   const unavailable = (ctx: InspectCommandContext, reason: string) => ctx.bundle.addResult({ id, title, risk: "observe", status: "unavailable", reason });
@@ -18,12 +17,12 @@ export function makePluginInspectProbe(service: ServiceDefinition, declaration: 
     }),
     run: async (ctx, _facts, config) => {
       const managed = await openPluginContext(ctx.executor, config.kube, {
-        signal: ctx.command.signal,
+        signal: ctx.command.signal, owner: ctx.command,
         service, capability: declaration,
       });
       ctx.log(`[inspect] ${title}: start`);
       try {
-        const observed = await invokeExtension(declaration, managed, { facts: probeFacts });
+        const observed = await invokeExtension(declaration, managed, undefined);
         validateProbeResult(observed.data);
         const result = observed.data;
         const encoded = encodeObservationValue(declaration.produces, result.value, `${service.name}/${declaration.id}`);

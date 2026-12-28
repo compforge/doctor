@@ -1,3 +1,5 @@
+import { withEvidence } from "../../command/state";
+import { immutableServiceEvidence } from "../../plugin/evidence";
 import { dataPageSummary, dataTypeFact, dataTypeResult } from "./page";
 import { gapMessages } from "../evidence-gaps";
 import type { PluginContext, PluginDefinition } from "@compforge/doctor-plugin";
@@ -15,7 +17,7 @@ import { collectCommandOutcome, evaluateCollectOutcome } from "../outcome";
 import { recordFailureBundle } from "../output/failure-bundle";
 import { dataOutcomes, prepareDataInspection } from "./inspection";
 import type { PreparedDataCommand } from "./context";
-import { detectDataEvidenceGaps, buildDataEvidence, makeDataDetectors } from "./detector";
+import { projectDataResults, detectDataEvidenceGaps, buildDataEvidence, makeDataDetectors } from "./detector";
 import type {
   DataConfig,
   DataDiagnosis,
@@ -63,7 +65,7 @@ export async function runCollectData(
   let inspection: Awaited<ReturnType<typeof prepareDataInspection>> | undefined;
   let collectionFailure: string | undefined;
   try {
-    inspection = await prepareDataInspection(dataCommand, bundle, log, injectedContexts);
+    inspection = await prepareDataInspection(dataCommand, plugin.id, bundle, log, injectedContexts);
     const { ctx } = inspection;
     const execution = await runCollectBatch({
       ctx,
@@ -75,6 +77,8 @@ export async function runCollectData(
       checkpointFacts: snapshot => { facts = snapshot; },
       checkpointPartialFacts: snapshot => { facts = { ...facts, ...snapshot }; },
       signal: commandContext.signal,
+      withFacts: (snapshot, run) => withEvidence(commandContext,
+        immutableServiceEvidence(projectDataResults(snapshot.capabilityResults, plugin.id)), run),
       planProbes: (_facts, itemConfig) => {
         useLogger().info(`[collect:data] 采集阶段 biz-id: ${itemConfig.ids[0]}`);
         return [];

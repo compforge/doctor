@@ -134,6 +134,7 @@ export interface InspectDependencyTarget {
 }
 
 export interface InspectFacts {
+  workloadFacts?: Fact<{ items: readonly import("@compforge/doctor-plugin").ServiceEvidenceFact[] }, "inspect.workload-facts">;
   serviceTargets: Fact<{ services: Record<string, InspectServiceTargetFact> }, "inspect.service-targets">;
   deploymentConfiguration: Fact<{ requested: true }, "inspect.deployment-configuration">;
   dependencyTargets: Fact<{

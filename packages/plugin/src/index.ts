@@ -9,6 +9,8 @@ export * from "./case-producer";
 export * from "./case-runner";
 export * from "./operation";
 export * from "./context";
+export * from "./command";
+export * from "./evidence";
 export * from "./database";
 export * from "./http";
 export * from "./kubernetes";

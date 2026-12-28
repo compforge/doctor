@@ -1,6 +1,5 @@
 import type { Value } from "@compforge/harness-common";
 import type { PluginContext } from "../context";
-import type { ServiceProbeInput } from "../service";
 import { validateObservationDefinition, type ObservationDefinition, type ObservationValue } from "../observation";
 import type { Extension, RegisteredExtension } from "./index";
 import { validateProbeResult, type ProbeResult } from "./probe-result";
@@ -13,19 +12,19 @@ export const INSPECT_PROBE_KIND = "inspect.probe";
  * @see {@link cli/docs/extension.md}
  */
 export interface InspectProbeExtension<Definition extends ObservationDefinition = ObservationDefinition>
-  extends Extension<ServiceProbeInput, ProbeResult<ObservationValue<Definition>>> {
+  extends Extension<void, ProbeResult<ObservationValue<Definition>>> {
   readonly kind: typeof INSPECT_PROBE_KIND;
   readonly produces: Definition;
 }
 
 export function defineInspectProbeExtension<T extends Value>(
   extension: Omit<InspectProbeExtension<ObservationDefinition<T>>, "run"> & {
-    run(context: PluginContext, input: ServiceProbeInput): Promise<ProbeResult<T>>;
+    run(context: PluginContext, input: void): Promise<ProbeResult<T>>;
   },
 ): InspectProbeExtension<ObservationDefinition<T>>;
 export function defineInspectProbeExtension(
   extension: Omit<InspectProbeExtension, "run"> & {
-    run(context: PluginContext, input: ServiceProbeInput): Promise<ProbeResult<Value>>;
+    run(context: PluginContext, input: void): Promise<ProbeResult<Value>>;
   },
 ): InspectProbeExtension {
   return { ...extension, run: async (context, input) => {
