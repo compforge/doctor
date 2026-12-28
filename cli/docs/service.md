@@ -78,10 +78,11 @@ Resource/ResourceSnapshot。`doctor resource` 按 Service、资源 ID 或开放 
 
 ### Service Endpoints
 
-`ServiceDefinition.endpoints` 保存 `EndpointDeclaration` 列表。每项的 `endpoint` 提供目标地址及
-`id()`，可用 `endpointFromUrl` 构建。可选的 `name`、`description` 和消费方 `workload` 属于声明，
-Catalog 校验地址、Service 内名称唯一性及 Workload 选择条件。
-它不自动触发 Health。需要主动验证的依赖由 Service 显式贡献 `healthcheck.deps`，
+`ServiceDefinition.endpoints` 直接保存出站依赖的 `Endpoint` 列表。
+可用 `endpointFromUrl(url, { name, description })` 构建。名称和描述均可省略，且不参与 `id()` 计算。
+Catalog 校验地址和元数据。同一 Service 可以为同一地址声明多个用途，指定的名称须非空且唯一。
+
+声明 Endpoint 不会自动触发 Health。需要主动验证的依赖由 Service 显式贡献 `healthcheck.deps`，
 Plugin 选择实例、解析运行时配置并复用 Toolbox 网络探测；详细契约见 [Health](commands/health.md)。
 
 ## Case 与 Operation

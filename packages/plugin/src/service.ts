@@ -14,7 +14,7 @@ import type {
 } from "./capability";
 import type { JsonValue } from "@compforge/harness-common";
 import type { ProbeRunner } from "./probe";
-import type { Environment, WorkloadInstance } from "@compforge/harness-common";
+import type { Endpoint, Environment, WorkloadInstance } from "@compforge/harness-common";
 
 export interface ServiceEndpoint {
   /** Explicit network host; a logical Service name is never treated as transport identity. */
@@ -357,7 +357,7 @@ export interface ServiceDefinition extends Omit<Service, "environment" | "compon
   extensions?: readonly RegisteredExtension[];
   dataSources?: readonly ServiceDataSource[];
   /** Outbound Endpoint dependencies; omission means no dependency information was declared. */
-  endpoints?: readonly import("@compforge/harness-common").EndpointDeclaration[];
+  endpoints?: readonly Endpoint[];
   cases?: readonly ServiceCaseSource[];
   resources?: readonly ServiceResourceDefinition[];
   /**

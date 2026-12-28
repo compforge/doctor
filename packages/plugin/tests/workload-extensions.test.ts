@@ -2,7 +2,7 @@ import { endpointFromUrl } from "@compforge/harness-toolbox/endpoint";
 import { expect, mock, test } from "bun:test";
 import {
   createServiceCatalog, defineObservation, defineWorkloadProbeExtension,
-  requireWorkloadProbeExtension, type ServiceDefinition
+  requireWorkloadProbeExtension, validateWorkloadDeclaration, type ServiceDefinition
 } from "../src";
 class HealthValue {
   constructor(readonly ready: boolean) {}
@@ -59,15 +59,24 @@ test("incomplete workload results retain typed data and require an execution rea
   await expect(malformed.run({} as never, {} as never)).rejects.toThrow("incomplete results require a reason");
 });
 
-
-test("Endpoint consumer selectors reject non-record labels at catalog construction", () => {
-  const endpoint = endpointFromUrl("http://storage.example");
+test("Workload selectors reject non-record labels", () => {
   for (const labels of ["app=worker", ["app=worker"], null, 7, {}, { app: 7 }]) {
     const workload = { name: "consumer", platform: "kubernetes" as const, location: { kind: "labels" as const, labels: labels as never } };
-    expect(() => createServiceCatalog([{ ...service, endpoints: [{ endpoint, workload }] }])).toThrow("invalid Workload location");
+    expect(() => validateWorkloadDeclaration(workload)).toThrow("invalid Workload location");
   }
   const workload = { name: "consumer", platform: "kubernetes" as const, location: { kind: "labels" as const, labels: { app: "worker", optional: "" } } };
-  const dependency = { name: "storage", endpoint, workload };
-  expect(() => createServiceCatalog([{ ...service, endpoints: [dependency, { ...dependency, name: "archive" }] }])).not.toThrow();
-  expect(() => createServiceCatalog([{ ...service, endpoints: [dependency, dependency] }])).toThrow("duplicate Endpoint name");
+  expect(() => validateWorkloadDeclaration(workload)).not.toThrow();
+});
+
+test("Service endpoints can share an address but must have distinct names when named", () => {
+  const storage = endpointFromUrl("https://storage.example", { name: "storage", description: "Primary storage" });
+  const archive = endpointFromUrl("https://storage.example", { name: "archive" });
+  const endpoints = [storage, archive, endpointFromUrl("https://public.example")];
+  const catalog = createServiceCatalog([{ ...service, endpoints }]);
+  expect(catalog.find("app")?.endpoints[0]).toBe(storage);
+  expect(storage.id()).toBe(archive.id());
+  const duplicate = endpointFromUrl("https://backup.example", { name: "storage" });
+  expect(() => createServiceCatalog([{ ...service, endpoints: [storage, duplicate] }])).toThrow("duplicate Endpoint name");
+  const blank = endpointFromUrl("https://backup.example", { name: " " });
+  expect(() => createServiceCatalog([{ ...service, endpoints: [blank] }])).toThrow("invalid or duplicate Endpoint name");
 });

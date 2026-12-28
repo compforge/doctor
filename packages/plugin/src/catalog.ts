@@ -1,4 +1,3 @@
-import { validateWorkloadDeclaration } from "./workload";
 import { validateEndpoint } from "@compforge/harness-toolbox/endpoint";
 import { validateServiceResource } from "./resource";
 import { connectionDataSources } from "./datasource";
@@ -81,15 +80,13 @@ export class ServiceCatalog<T extends ServiceDefinition = ServiceDefinition> {
       if (service.cases !== undefined && !Array.isArray(service.cases)) throw new Error(`${service.name}.cases must be an array`);
       if (service.endpoints !== undefined && !Array.isArray(service.endpoints)) throw new Error(`${service.name}.endpoints must be an array`);
       const endpointNames = new Set<string>();
-      for (const { endpoint, name, description, workload } of service.endpoints ?? []) {
-        if (!endpoint || typeof endpoint.id !== "function") throw new Error(`${service.name}: invalid Endpoint declaration`);
+      for (const endpoint of service.endpoints ?? []) {
+        if (!endpoint || typeof endpoint.id !== "function") throw new Error(`${service.name}: invalid Endpoint`);
         validateEndpoint(endpoint);
-        if (name !== undefined) {
-          if (typeof name !== "string" || !name.trim() || endpointNames.has(name)) throw new Error(`${service.name}: invalid or duplicate Endpoint name`);
-          endpointNames.add(name);
-        }
-        if (description !== undefined && typeof description !== "string") throw new Error(`${service.name}: Endpoint description must be a string`);
-        if (workload !== undefined) validateWorkloadDeclaration(workload);
+        const { name } = endpoint;
+        if (name === undefined) continue;
+        if (!name.trim() || endpointNames.has(name)) throw new Error(`${service.name}: invalid or duplicate Endpoint name`);
+        endpointNames.add(name);
       }
 
       const sources = new Set<string>();
