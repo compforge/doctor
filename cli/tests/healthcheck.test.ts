@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { createServiceCatalog, withSummary, healthCheckScope, type HealthCheckExtension,
   type HealthProbeExtension, type HealthScope, type ServiceDefinition } from "@compforge/doctor-plugin";
+import { endpointFromUrl } from "@compforge/harness-toolbox/endpoint";
 import { CommandContext, CommandStatus } from "../src/command";
 import { healthCommand } from "../src/health";
 import { healthProviders } from "../src/health/extensions";
@@ -23,7 +24,11 @@ const service = (name: string, checks: HealthCheckExtension[] = []): ServiceDefi
 const plugin = (services: ServiceDefinition[]) => ({ id: "fixture", version: "1", services: createServiceCatalog(services) });
 
 test("only explicit HealthChecks are discovered; DataSources, endpoints and old probes do not opt in", () => {
-  const defined = plugin([service("a", [probe("db-a")]), { ...service("b"), endpoints: [], dataSources: [{ id: "db", kind: "db", backend: "mysql", source: {} as never }] }]);
+  const defined = plugin([service("a", [probe("db-a")]), {
+    ...service("b"),
+    endpoints: [endpointFromUrl("https://storage.example", { name: "storage" })],
+    dataSources: [{ id: "db", kind: "db", backend: "mysql", source: {} as never }],
+  }]);
   expect(healthProviders(defined).map(provider => provider.name)).toEqual(["a"]);
   expect(healthProviders(defined, ["a-alias", "a"])).toHaveLength(1);
   expect(healthProviders(defined, ["b"])[0]?.unsupported).toBeDefined();
