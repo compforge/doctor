@@ -14,7 +14,7 @@ export function dataOutcomes(providers: readonly DataProvider[]): OutcomeDecl[] 
   ]);
 }
 
-/** Acquisition is shared by Data and Log; selecting evidence output does not gate identity discovery. */
+/** Acquisition is shared by Data, Tenant and Log; selecting evidence output does not gate identity discovery. */
 export async function prepareDataInspection(prepared: PreparedDataCommand, pluginId: string, bundle: EvidenceBundle,
   log: (line: string) => void, injectedContexts?: Readonly<Record<string, PluginContext>>) {
   const access = await prepareDataAccess(prepared, injectedContexts);

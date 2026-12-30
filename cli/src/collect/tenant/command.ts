@@ -1,8 +1,11 @@
-import type { PluginCapabilityContract } from "../../command/plugin-capability";
+import type { PluginCapabilityContract, PluginCapabilityEvaluation } from "../../command/plugin-capability";
 import { failureReport } from "../../report/context";
-import { DATA_PAGE_KIND } from "@compforge/doctor-plugin";
+import { DATA_PAGE_KIND, TENANT_OWNERSHIP } from "@compforge/doctor-plugin";
 import { prepareCommandRequirements } from "../../command/prepare";
-import { CommandInputError, defineCommand, type CommandInput } from "../../command";
+import { CommandInputError, defineCommand, type CommandInput, type CommandContext } from "../../command";
+import type { TimeWindowOptions } from "../time-window";
+import { lookupOwnership } from "./ownership";
+import { useLogger } from "../../terminal/log";
 import { isInteractive } from "../../terminal/policy";
 import { resolveTenant } from "../../terminal/tenant";
 import { commandOptions, type CommandHostOption } from "../../command/options";
@@ -25,7 +28,14 @@ export function createTenantInput(input: Omit<TenantInput, "idempotencyKey">): T
   } };
 }
 
-export function tenantCapabilities(input: Pick<TenantInput, "tenantId" | "tenantName">): PluginCapabilityContract {
+export function tenantCapabilities(input: Pick<TenantInput, "tenantId" | "tenantName"> & { bizIds?: readonly string[] }): PluginCapabilityContract {
+  if (input.tenantId === undefined && input.tenantName === undefined && input.bizIds?.length) {
+    const { kind, from, to } = TENANT_OWNERSHIP;
+    return { command: "doctor collect", needs: [
+      { requirement: "required", capability: { scope: "extension", name: DATA_PAGE_KIND, supportsTenant: true }, purpose: "查询租户数据" },
+      { requirement: "required", capability: { scope: "relation", name: kind, from, to }, purpose: "从业务 ID 确定租户" },
+    ] };
+  }
   const directoryKind = input.tenantId ? undefined : input.tenantName ? "tenant.resolve" : "tenant.list";
   return {
     command: "doctor tenant",
@@ -33,6 +43,19 @@ export function tenantCapabilities(input: Pick<TenantInput, "tenantId" | "tenant
       requirement: "required", capability: { scope: "extension", name }, purpose: "查询租户数据",
     })),
   };
+}
+
+/** Resolve the dependency before constructing the idempotent, tenant-scoped command input. */
+export async function resolveCollectTenantInput(context: CommandContext,
+  input: Pick<TenantInput, "namespace" | "tenantId" | "tenantName"> & TimeWindowOptions & { bizIds: readonly string[] },
+  plan: PluginCapabilityEvaluation): Promise<TenantInput | { skipped: string }> {
+  const { namespace, tenantId, tenantName, bizIds, since, sinceTime, untilTime } = input;
+  const relation = plan.facts.find(fact => fact.need.capability.scope === "relation");
+  if (!relation) return createTenantInput({ namespace, tenantId, tenantName });
+  const owner = await lookupOwnership(context, { namespace, bizIds, since, sinceTime, untilTime, services: relation.providers });
+  if ("skipped" in owner) return owner;
+  useLogger("collect:tenant").info("业务 ID 所属租户：" + owner.tenantId);
+  return createTenantInput({ namespace, tenantId: owner.tenantId });
 }
 
 /** @spec Tenant selects an identity, then uses the same data.page execution and evidence as Data. */

@@ -217,6 +217,9 @@ async function collectExpansionResults(input: {
   for (let cursor = 0; cursor < queue.length;) {
     const frontier = queue.slice(cursor);
     cursor = queue.length;
+    // @spec Siblings in one round share the same upstream snapshot, regardless of provider order.
+    // @why A direct identity lookup must be reusable when a later command selects additional providers.
+    const upstream = results.slice();
     for (const declared of activeExpanders) {
       const pending = frontier.filter(current => {
         if (!declared.extension.accepts.includes(current.identity.kind)) return false;
@@ -227,9 +230,10 @@ async function collectExpansionResults(input: {
       });
       const queryResults = await queryIdentities({
         declared, stage: "expand", identities: pending.map(item => item.identity),
-        ctx, upstream: results, remaining
+        ctx, upstream, remaining
       });
       results.push(...queryResults);
+      if (ctx.rootsOnly) continue;
       for (const queryResult of queryResults) {
         if (!isCollected(queryResult)) continue;
         const current = pending.find(item => identityKey(item.identity) === identityKey(queryResult.identity))!;

@@ -20,12 +20,12 @@ Data、Trace、Log 以业务 ID 列表为执行单位；单 ID 是只有一个�
 需要一次带走多个数据面的离线报告时使用 `doctor collect`。
 
 Application 数据按查询粒度进入不同数据面：Tenant 承载 tenant-id 粒度，Data 承载 biz-id 粒度；未来若
-增加 user-id 等稳定作用域，也由对应具体命令拥有其数据模型。Collect 只透传各数据面自己的 identifier，
-不推导 tenant、biz-id、user-id 之间的 Plugin 私有关联。
+增加 user-id 等稳定作用域，也由对应具体命令拥有其数据模型。Plugin 通过标准关系声明业务对象的租户归属，
+Core 不解析业务表字段。
 
 ## 流程
 
-1. 接收采集面需要的作用域参数：Data/Trace/Log 使用一个或多个业务 ID，Tenant 使用 tenant ID/name；
+1. 接收采集面需要的作用域参数：Data/Trace/Log 使用一个或多个业务 ID，Tenant 可显式指定租户或按业务 ID 确定归属；
    默认选择全部采集项。交互终端可直接按 Enter 确认，也可调整选项。用 `--include` 可显式指定采集项。
 2. Collect 按各采集项的必需 capability 检查当前 Plugin。缺少时输出 warning，在清单中记录 `skipped` 和原因，然后继续其余采集项。总体状态按实际执行结果汇总。若全部跳过，清单列出每一项的原因，命令正常结束。独立调用子命令时仍检查其必需能力。
 3. 依次调用所选的 Inspect、Tenant、Data、Trace 和 Log collector。集合层不读取外部资源，也不实现
@@ -62,9 +62,17 @@ Inspect 默认覆盖 Plugin Catalog 声明的全部 Service；`--deployment-conf
 
 ### Tenant 保持独立聚合粒度
 
-Tenant 使用 `--tenant-id` / `--tenant-name`，租户选择独立于业务 ID。组合执行把租户选择
-记录在共享 `CommandContext`，但集合层不尝试从 biz-id 推导租户，也不读取 Model Catalog。非交互环境
-选择 tenant 数据面时必须显式给出租户。
+显式传入 `--tenant-id` 时直接使用该 ID，`--tenant-name` 由 `tenant.resolve` 解析。
+两项都省略且提供了业务 ID 时，Tenant 声明对 [业务 ID 归属关系](data.md#租户归属关系) 的需求。
+既没有租户参数也没有业务 ID 时，交互模式仍可通过 `tenant.list` 选择。
+
+例如 `doctor collect order-1 --include tenant,data` 先调用能证明归属的 `data.id` 扩展，仅查询输入 ID。
+Tenant 确定唯一租户后调用支持租户过滤的 `data.page`，把租户 ID 写入集合清单。
+随后 Data 复用等价查询结果，继续展开关联对象、诊断和生成报告。只选 Tenant 时不会生成 Data 报告。
+先选 Data 时，Tenant 也能复用等价查询。采集项顺序不限制底层扩展按需执行。
+
+同批每个输入都必须有直接归属且指向同一租户。归属查询失败、缺少归属或存在冲突时，
+Collect 记录原因并跳过 Tenant，继续其余采集项。不会执行无租户条件的分页查询。
 
 ### Log 与事件共用显式时间窗
 

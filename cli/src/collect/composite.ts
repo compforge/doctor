@@ -7,7 +7,7 @@ import { resolveKubernetesCommandConfig } from "../command/kubernetes-target";
 import { resolveCollectNamespace } from "../infra/k8s/context";
 import type { ResultRef } from "../command/manifest";
 import type { CommandSpec } from "../command/spec";
-import { evaluatePluginCapabilities, pluginCapabilityLabel } from "../command/plugin-capability";
+import { evaluatePluginCapabilities, pluginCapabilityLabel, type PluginCapabilityEvaluation } from "../command/plugin-capability";
 import { PLUGIN_COMMAND_CAPABILITIES } from "../command/plugin-command-capabilities";
 import { useLogger } from "../terminal/log";
 import { isInteractive } from "../terminal/policy";
@@ -36,7 +36,7 @@ import { timePaddingMs, type TraceLogWindow } from "./log/window";
 import { traceLogWindows } from "./log/trace-window";
 import { dataLogWindows, type DataLogWindows } from "./log/data-window";
 import { logCommand } from "./log/command";
-import { createTenantInput, tenantCapabilities, tenantCommand } from "./tenant/command";
+import { resolveCollectTenantInput, tenantCapabilities, tenantCommand } from "./tenant/command";
 import { traceCommand } from "./trace/command";
 import { serializeEvidence } from "./serialize";
 
@@ -83,12 +83,12 @@ export interface CollectDelegateResult {
 
 type CollectStep = CollectDelegateResult | { readonly kind: CollectKind; readonly skipped: string };
 export interface CollectOutput { readonly steps: readonly CollectStep[]; }
-type PreparedCollect = { input: CollectInput; skipped: ReadonlyMap<CollectKind, string> };
+type PreparedCollect = { input: CollectInput; tenantPlan?: PluginCapabilityEvaluation; skipped: ReadonlyMap<CollectKind, string> };
 
 function collectStatus(steps: readonly CollectStep[]): CommandStatus {
   return aggregateCommandStatus(steps.flatMap(step => "result" in step ? [step.result.status] : []));
 }
-export type CollectDelegate = (kind: CollectKind, bizId?: string) => Promise<CommandResult<unknown>>;
+export type CollectDelegate = (kind: CollectKind, bizId?: string) => Promise<CommandResult<unknown> | { skipped: string }>;
 
 interface CollectManifestInput {
   opts: CollectInput;
@@ -214,6 +214,11 @@ export async function runCollectDelegates(
     const ids = kind === "inspect" && inspectIds.length ? new Set(inspectIds) : [undefined];
     for (const bizId of ids) {
       const result = await delegate(kind, bizId);
+      if ("skipped" in result) {
+        useLogger("collect").warn(`跳过 ${kind}：${result.skipped}`);
+        results.push({ kind, skipped: result.skipped });
+        continue;
+      }
       results.push({ kind, ...(bizId && { bizId }), result });
       if (result.status === CommandStatus.Cancelled) return results;
     }
@@ -230,7 +235,8 @@ function inspectServiceNames(plugin: PluginDefinition): string[] {
   return plugin.services.services.map((service) => service.name);
 }
 
-function collectDelegate(input: CollectInput, context: CommandContext) {
+function collectDelegate(input: CollectInput, context: CommandContext, tenantPlan?: PluginCapabilityEvaluation) {
+  let tenantId = input.tenantId;
   const plugin = context.plugin;
   let logWindows: readonly TraceLogWindow[] = [];
   let dataWindows: DataLogWindows | undefined;
@@ -240,15 +246,18 @@ function collectDelegate(input: CollectInput, context: CommandContext) {
   let unresolved = new Set<string>();
   let recovered: readonly ResolvedPluginTraceId[] = [];
   let resolvedTraces: readonly ResolvedPluginTraceId[] | undefined;
-  const invoke: CollectDelegate = (kind, bizId) => {
+  const invoke: CollectDelegate = async (kind, bizId) => {
     switch (kind) {
       case "inspect": return inspectCommand.run(context, createInspectInput({
         ...common, ...time, bizId, services: inspectServiceNames(plugin),
         deploymentConfig: input.deploymentConfig, dependencies: input.dependencies,
       }));
-      case "tenant": return tenantCommand.run(context, createTenantInput({
-        ...common, tenantId: input.tenantId, tenantName: input.tenantName,
-      }));
+      case "tenant": {
+        const target = await resolveCollectTenantInput(context, input, tenantPlan!);
+        if ("skipped" in target) return target;
+        tenantId = target.tenantId;
+        return tenantCommand.run(context, target);
+      }
       case "data": return dataCommand.run(context, {
         ...common, ...time, bizIds: input.bizIds, services: dataServiceNames(plugin),
       }).then(result => { dataWindows = dataLogWindows(result.output); return result; });
@@ -272,7 +281,7 @@ function collectDelegate(input: CollectInput, context: CommandContext) {
     }
   };
   // Both steps must have run. Preserve the first attempt and never re-query IDs that already resolved.
-  return { invoke, supplement: () => recovered.filter(trace => unresolved.has(trace.bizId)) };
+  return { invoke, get tenantId() { return tenantId; }, supplement: () => recovered.filter(trace => unresolved.has(trace.bizId)) };
 }
 
 /** A collect step runs only when the selected Plugin declares its required capabilities. */
@@ -353,6 +362,7 @@ export function createCollectCommand(delegate?: CollectDelegate) {
       }
       await prepareCommandRequirements(context, { plugin: { command: "doctor collect", needs: [] } });
       const skipped = new Map<CollectKind, string>();
+      let tenantPlan: PluginCapabilityEvaluation | undefined;
       for (const kind of input.kinds) {
         const contract = kind === "tenant" ? tenantCapabilities(input) : PLUGIN_COMMAND_CAPABILITIES[kind];
         const evaluation = evaluatePluginCapabilities(context.plugin, contract);
@@ -360,6 +370,8 @@ export function createCollectCommand(delegate?: CollectDelegate) {
           const missing = evaluation.facts.filter(fact => !fact.available && fact.need.requirement === "required")
             .map(fact => pluginCapabilityLabel(fact.need.capability));
           skipped.set(kind, `Plugin '${context.plugin.id}' 未提供 ${missing.join("、")}`);
+        } else if (kind === "tenant") {
+          tenantPlan = evaluation;
         }
       }
       const runnable = input.kinds.filter(kind => !skipped.has(kind));
@@ -374,16 +386,16 @@ export function createCollectCommand(delegate?: CollectDelegate) {
         const target = await resolveKubernetesCommandConfig(input, undefined, context);
         if (!target) return undefined;
       }
-      return { input, skipped };
+      return { input, skipped, tenantPlan };
     },
-    run: async (context, { input, skipped }) => {
+    run: async (context, { input, skipped, tenantPlan }) => {
       const startedAt = new Date().toISOString();
-      const commands = collectDelegate(input, context);
+      const commands = collectDelegate(input, context, tenantPlan);
       const invoke = delegate ?? commands.invoke;
       const results = await runCollectDelegates(input.kinds, async (kind, bizId) => {
         context.signal.throwIfAborted();
         const result = await invoke(kind, bizId);
-        context.artifacts.add(result.artifacts);
+        if (!("skipped" in result)) context.artifacts.add(result.artifacts);
         return result;
       }, context.plugin.services.extensions("request.workloads").length ? input.bizIds : [], skipped);
       const recoveredTraces = commands.supplement();
@@ -396,7 +408,7 @@ export function createCollectCommand(delegate?: CollectDelegate) {
         results.push({ kind: "trace", result });
       }
       registerCollectManifest({
-        opts: input, plugin: context.plugin, results, commandContext: context,
+        opts: { ...input, tenantId: commands.tenantId }, plugin: context.plugin, results, commandContext: context,
         startedAt, finishedAt: new Date().toISOString(),
       });
       return {

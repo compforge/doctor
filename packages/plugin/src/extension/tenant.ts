@@ -2,6 +2,9 @@ import type { Extension, RegisteredExtension } from "./index";
 import type { ServiceEndpoint, TenantLookup, TenantSummary, UserDirectorySearch, UserDirectorySearchResult } from "../service";
 import { requireExtensionEndpoint } from "./endpoint";
 
+/** @spec Direct ownership of a requested business identity, independent of the tenant directory. */
+export const TENANT_OWNERSHIP = { kind: "belongs_to_tenant", from: "biz_id", to: "tenant_id", schemaVersion: 1 } as const;
+
 export const TENANT_LIST_KIND = "tenant.list";
 export const TENANT_RESOLVE_KIND = "tenant.resolve";
 export const USER_SEARCH_KIND = "user.search";
