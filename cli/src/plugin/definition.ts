@@ -290,6 +290,18 @@ export function validatePluginDefinition(value: unknown, manifest: PluginManifes
   if (definition.trace !== undefined) {
     const trace = record(definition.trace, "Plugin trace capability");
     record(trace.analysis, "Plugin trace.analysis");
+    if (trace.reader !== undefined) {
+      if (trace.source !== undefined) throw new Error("trace.reader and trace.source are mutually exclusive");
+      const reader = record(trace.reader, "trace.reader");
+      const service = nonEmptyString(reader.service, "trace.reader.service");
+      if (!catalog.find(service)) throw new Error("trace.reader references unknown Service " + service);
+      const source = record(reader.source, "trace.reader.source");
+      nonEmptyString(source.clientKey, "trace.reader.source.clientKey");
+      if (typeof source.createClient !== "function") throw new Error("trace.reader requires a client factory");
+      for (const key of ["maxTraces", "maxSpans"]) {
+        if (!Number.isSafeInteger(reader[key]) || Number(reader[key]) <= 0) throw new Error("trace.reader requires a positive " + key);
+      }
+    }
     if (trace.source !== undefined) {
       const source = record(trace.source, "trace.source");
       const target = record(source.dataSource, "trace.source.dataSource");

@@ -20,6 +20,8 @@ export function traceResolveOutput(value: unknown): readonly ServiceTraceIdResol
   const items = value === undefined ? [] : Array.isArray(value) ? value : [value];
   for (const item of items) {
     if (!item || typeof item !== "object" || typeof item.traceId !== "string" || typeof item.resolvedAs !== "string"
+      || (item.suggestTime !== undefined && (!Number.isSafeInteger(item.suggestTime) || item.suggestTime < 0))
+      || (item.incompleteReason !== undefined && typeof item.incompleteReason !== "string")
       || (item.sourceId !== undefined && typeof item.sourceId !== "string")) {
       throw new Error("trace.resolve returned an invalid resolution");
     }

@@ -49,6 +49,8 @@ export async function resolvePluginTraceRange(
       service: service.name,
       resolvedAs: item.resolvedAs,
       sourceId: item.sourceId?.trim() || undefined,
+      ...(item.suggestTime !== undefined && { suggestTime: item.suggestTime }),
+      ...(item.incompleteReason && { incompleteReason: item.incompleteReason }),
     }));
     return { traces, truncated: output.truncated };
   } finally {

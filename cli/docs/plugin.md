@@ -21,6 +21,11 @@ Service Catalog 可包含组成同一应用的多个 Service，每个 Service �
 `PluginDefinition.skills`，不重复声明 store、log、data、model 等能力。
 例如输入 ID 到规范 `trace_id` 的转换由 Service 的 `trace.resolve` Extension 声明：输入可为业务 ID 或
 trace ID，由 provider 判定类型；一个输入可返回一条或多条 trace resolution，并可携带直接承载 trace 的来源 ID。
+需要按 ID 读取 TraceDB 快照时，Plugin 在 `trace.reader` 声明所属的 `service`、`source`、`maxTraces`、`maxSpans`。
+`source` 是由宿主管理生命周期的 PluginDataSource，客户端通过 `reader.getTrace(request, signal)` 返回 Toolbox TraceSnapshot。
+Plugin 负责凭据和安全字段投影，Core 负责读取上限、去重、归档和 HTML。`trace.reader` 与 OpenSearch 的 `trace.source` 互斥。
+`trace.resolve` 可以使用组合采集传入的 `timeWindow`，返回 `suggestTime`（Unix 秒）和 `incompleteReason`（发现阶段的证据缺口）。
+
 `trace` 消费规范解析结果；`log` 将 trace 作为一种 key，还可通过声明的 `data.id` 关系取得其它 key，
 不读取私有 record/value 字段或 span tag 猜测关系。批量调度和按 ID 分组交付由 Core 负责，见 [Log](commands/log.md)。
 

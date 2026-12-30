@@ -73,6 +73,7 @@ export interface CollectLogCliOpts {
   automaticServices?: boolean;
   /** Complete trace evidence supplied by an earlier collect stage; never a new remote lookup. */
   traceWindows?: readonly TraceLogWindow[];
+  resolvedTraces?: readonly ResolvedPluginTraceId[];
   dataWindows?: DataLogWindows;
   collectionStartedAt?: string;
   timePadding?: string;
@@ -265,10 +266,10 @@ export async function runCollectLog(
     namespace: resolvedNamespace.namespace }, plugin, commandContext, executor, join(staging, "associations"),
     line => useLogger("collect:log").info(line));
   writeFileSync(join(staging, "associations.json"), JSON.stringify(associations, null, 2));
-  let trace: ResolvedPluginTraceId[] = [];
+  let trace: readonly ResolvedPluginTraceId[] = opts.resolvedTraces ?? [];
   let traceFailure: string | undefined;
-  // No-ID collection must not resolve business IDs or prepare their database/store dependencies.
-  if (ids.length && associationServices.length && plugin.services.extensions("trace.resolve").length) {
+  // TraceDB discovery can itself read remote spans. A log-only invocation must never trigger it.
+  if (ids.length && associationServices.length && !plugin.trace?.reader && plugin.services.extensions("trace.resolve").length) {
     const dependencyRuntime = new ServiceDependencyRuntime({
       plugin,
       collect,
@@ -322,7 +323,7 @@ export async function runCollectLog(
     const identities = associationFacts && bizId !== undefined
       ? logIdentities(associationFacts, bizId, plugin.services).filter(item => selectedServices.includes(item.service)) : [];
     const resolutionGaps = [...associations.gaps,
-      ...(bizId !== undefined && plugin.services.extensions("trace.resolve").length && !traces.length
+      ...(bizId !== undefined && !plugin.trace?.reader && plugin.services.extensions("trace.resolve").length && !traces.length
         ? [traceFailure ?? `${bizId} 未取得 trace 关联，保留输入 key 与已知对象关联`] : []), ...(associationFacts
       ? gapMessages(detectDataEvidenceGaps({ facts: associationFacts, observations: [] })) : [])];
 

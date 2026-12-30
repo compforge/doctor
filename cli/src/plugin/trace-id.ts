@@ -15,6 +15,7 @@ import { useLogger } from "../terminal/log";
 import { openPluginContext, type ManagedPluginContext } from "./context";
 
 export interface ResolvePluginTraceIdOptions {
+  timeWindow?: import("@compforge/doctor-plugin").InspectTimeWindow;
   bizIds?: readonly string[];
   /** @deprecated Use bizIds for batch collection. */
   bizId?: string;
@@ -35,6 +36,8 @@ export interface ResolvedPluginTraceId {
   service: string;
   resolvedAs: string;
   sourceId?: string;
+  suggestTime?: number;
+  incompleteReason?: string;
 }
 
 const traceResolutions = defineStateKey<{
@@ -74,7 +77,7 @@ export async function resolvePluginTraceIds(
   const resolutions: ResolvedPluginTraceId[] = [];
   const failures = new Map(bizIds.map((bizId) => [bizId, [] as string[]]));
 
-  const scope = (id: string) => [JSON.stringify([plugin.id, plugin.version, kube, opts.profileName, id,
+  const scope = (id: string) => [JSON.stringify([plugin.id, plugin.version, kube, opts.profileName, id, opts.timeWindow,
     providers.map(({ service, extension }) => [service.name, extension.id])])];
   const reused = new Set<string>();
   for (const id of bizIds) {
@@ -109,6 +112,8 @@ export async function resolvePluginTraceIds(
         }
         managed = await openPluginContext(executor, kube, {
           service: provider,
+          signal: opts.commandContext?.signal,
+          owner: opts.commandContext,
           endpoint: extension.endpoint,
           capability: extension,
           dependencies,
@@ -118,7 +123,7 @@ export async function resolvePluginTraceIds(
 
       for (const bizId of [...unresolved]) {
         try {
-          const result = (await invokeExtension(extension, context, { bizId })).data;
+          const result = (await invokeExtension(extension, context, { bizId, ...(opts.timeWindow && { timeWindow: opts.timeWindow }) })).data;
           const items = traceResolveOutput(result);
           const valid = items.filter((item) => item.traceId.trim());
           if (!valid.length) {
@@ -132,6 +137,8 @@ export async function resolvePluginTraceIds(
               service: provider.name,
               resolvedAs: item.resolvedAs,
               sourceId: item.sourceId?.trim() || undefined,
+              ...(item.suggestTime !== undefined && { suggestTime: item.suggestTime }),
+              ...(item.incompleteReason && { incompleteReason: item.incompleteReason }),
             });
           }
           unresolved.delete(bizId);

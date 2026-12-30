@@ -239,6 +239,7 @@ function collectDelegate(input: CollectInput, context: CommandContext) {
   const time = { since: input.since, sinceTime: input.sinceTime, untilTime: input.untilTime };
   let unresolved = new Set<string>();
   let recovered: readonly ResolvedPluginTraceId[] = [];
+  let resolvedTraces: readonly ResolvedPluginTraceId[] | undefined;
   const invoke: CollectDelegate = (kind, bizId) => {
     switch (kind) {
       case "inspect": return inspectCommand.run(context, createInspectInput({
@@ -251,13 +252,15 @@ function collectDelegate(input: CollectInput, context: CommandContext) {
       case "data": return dataCommand.run(context, {
         ...common, ...time, bizIds: input.bizIds, services: dataServiceNames(plugin),
       }).then(result => { dataWindows = dataLogWindows(result.output); return result; });
-      case "trace": return traceCommand.run(context, { ...common, bizIds: input.bizIds }).then(result => {
+      case "trace": return traceCommand.run(context, { ...common, bizIds: input.bizIds,
+        ...(plugin.trace?.reader && { lookupWindow: resolveTimeWindow(input) }) }).then(result => {
+        resolvedTraces = result.output?.resolutions;
         unresolved = new Set(result.output?.items.filter(item => !item.traceIds.length).map(item => item.bizId));
         if (!input.since && !input.sinceTime && !input.untilTime) logWindows = traceLogWindows(result.output);
         return result;
       });
       case "log": return logCommand.run(context, {
-        traceWindows: logWindows, dataWindows, collectionStartedAt, timePadding: input.timePadding,
+        resolvedTraces, traceWindows: logWindows, dataWindows, collectionStartedAt, timePadding: input.timePadding,
         ...common, bizIds: input.bizIds,
         // Capability availability is broader than the Plugin's default collection scope.
         automaticServices: true,
