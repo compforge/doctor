@@ -1,4 +1,6 @@
-import type { Product } from "@compforge/harness-common";
+import type { PluginDataSource } from "./context";
+import type { TraceDBReader } from "@compforge/harness-toolbox/tracedb";
+import type { Client, Product } from "@compforge/harness-common";
 import type { Knowledge } from "./knowledge";
 import type { TraceContributions } from "@compforge/trace-harness";
 import type { Identity, Query } from "./capability";
@@ -87,6 +89,13 @@ export interface ModelInference {
 export interface TraceCapability {
   /** 本地 span 归一化、分类/融合及 Trace IR 分析扩展；不参与 Target 访问或远端采集。 */
   analysis: TraceContributions;
+  /** An exclusive snapshot reader. The host owns client lifetime and evidence, the Plugin owns credentials. */
+  reader?: {
+    service: string;
+    source: PluginDataSource<Client & { reader: Pick<TraceDBReader, "getTrace"> }>;
+    maxSpans: number;
+    maxTraces: number;
+  };
   /** Core 采集 trace 时使用的业务数据源声明。 */
   source?: {
     dataSource: {

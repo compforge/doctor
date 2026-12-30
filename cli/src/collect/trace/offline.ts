@@ -107,11 +107,13 @@ async function selection(trace: LocalTrace, input: { span?: string; node?: strin
     for await (const line of lines) {
       if (!line.trim()) continue;
       const span = JSON.parse(line) as Record<string, unknown>;
-      if (span.traceID === snapshot.trace_id && typeof span.spanID === "string" && ids.has(span.spanID)) records.set(span.spanID, span);
+      if (snapshot.collection.source === "apmplus") {
+        if (span.TraceId === snapshot.trace_id && typeof span.SpanId === "string" && ids.has(span.SpanId)) records.set(span.SpanId, span);
+      } else if (span.traceID === snapshot.trace_id && typeof span.spanID === "string" && ids.has(span.spanID)) records.set(span.spanID, span);
     }
   } finally { lines.close(); }
   const missing = [...ids].filter(id => !records.has(id));
-  if (missing.length) throw new Error(`本地证据缺少关联 span：${missing.join(", ")}；不会回连 OpenSearch`);
+  if (missing.length) throw new Error(`本地证据缺少关联 span：${missing.join(", ")}；不会回连 Trace 数据源`);
   const findings = JSON.parse(readFileSync(containedPath(dir, TRACE_FILES.findings), "utf8")) as Record<string, unknown>;
   return {
     schema_version: 1, kind: "doctor.trace.selection", trace_id: snapshot.trace_id,
@@ -133,7 +135,7 @@ export async function runOfflineTrace(input: { from: string; node?: string; span
     traces = traces.filter(trace => input.node
       ? trace.snapshot?.nodes.some(node => node.node_id === input.node)
       : trace.snapshot?.spans.some(span => span.span_id === input.span));
-    if (!traces.length) throw new Error("本地证据未包含指定 node/span（可能未采集或已截断）；不会回连 OpenSearch");
+    if (!traces.length) throw new Error("本地证据未包含指定 node/span（可能未采集或已截断）；不会回连 Trace 数据源");
     if (traces.length > 1) throw new Error("node/span 在多个 trace 证据中存在歧义；请用该 trace 的 artifact manifest 路径");
   }
   const items: TraceOutput["items"][number][] = [];

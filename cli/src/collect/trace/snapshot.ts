@@ -1,4 +1,4 @@
-import type { AgentRunIR, AnalysisContext, Findings, Measurements, NodeInit, NormSpan, TraceContributions, TraceHarness, TraceView, View, ViewRequest } from "@compforge/trace-harness";
+import type { AgentRunIR, AnalysisContext, Findings, Measurements, NodeInit, NormSpan, Source, TraceContributions, TraceHarness, TraceView, View, ViewRequest } from "@compforge/trace-harness";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -9,6 +9,8 @@ export interface TraceCollection {
   /** Completeness of this query, not a claim that a single-span query captured the entire trace. */
   complete: boolean;
   span_id?: string;
+  source?: import("@compforge/harness-toolbox/tracedb").TraceSnapshot["kind"];
+  coverage?: import("@compforge/trace-ingest").TraceCoverage;
 }
 
 type SavedSpan = Pick<NormSpan, "span_id" | "parent_span_id" | "name" | "start_ms" | "dur_ms" | "service"
@@ -33,10 +35,10 @@ export function writeTraceJson(dir: string, name: string, value: unknown): void 
 
 /** Materialize while the lease is alive; persist values, never temporary harness paths. */
 async function withTraceAnalysis(dir: string, traceId: string, contributions: TraceContributions | undefined,
-  completeTrace: boolean, consume: (analysis: AnalysisContext, harness: TraceHarness) => void): Promise<void> {
+  completeTrace: boolean, consume: (analysis: AnalysisContext, harness: TraceHarness) => void, source?: Source): Promise<void> {
   const { genAiSpecs, JaegerFileSource, TraceHarness } = await import("@compforge/trace-harness");
   const harness = new TraceHarness(contributions ?? { specs: genAiSpecs() });
-  const session = harness.open(new JaegerFileSource(join(dir, TRACE_FILES.spans)), { config: { activeTraces: 1 } });
+  const session = harness.open(source ?? new JaegerFileSource(join(dir, TRACE_FILES.spans)), { config: { activeTraces: 1 } });
   try {
     const dataset = await session.select({ trace_ids: [traceId], limit: 1 });
     const lease = await session.tree(dataset, traceId);
@@ -50,7 +52,7 @@ async function withTraceAnalysis(dir: string, traceId: string, contributions: Tr
 }
 
 export async function exportTraceSnapshot(dir: string, traceId: string, collection: TraceCollection,
-  contributions?: TraceContributions): Promise<void> {
+  contributions?: TraceContributions, source?: Source): Promise<void> {
   await withTraceAnalysis(dir, traceId, contributions, collection.scope === "trace" && collection.complete, (analysis, harness) => {
     const trace = analysis.trace;
     const visible = harness.visibleMeasurements(trace, analysis.measurements);
@@ -85,7 +87,7 @@ export async function exportTraceSnapshot(dir: string, traceId: string, collecti
         primary_span_id: node.primary_span_id, span_ids: node.span_ids, error_span_ids: node.error_span_ids,
       })),
     });
-  });
+  }, source);
 }
 
 export function readTraceSnapshot(dir: string): TraceSnapshot {

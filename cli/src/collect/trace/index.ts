@@ -20,6 +20,8 @@ import {
   type KubernetesCommandConfig,
 } from "../../command/kubernetes-target";
 import { resolvePluginTraceIds, type ResolvedPluginTraceId } from "../../plugin/trace-id";
+import { openPluginContext, type ManagedPluginContext } from "../../plugin/context";
+import { traceBatch } from "./tracedb";
 import { resolvePluginTraceRange } from "../../plugin/trace-range";
 import {
   enforceKubernetesAccess,
@@ -55,11 +57,13 @@ export { buildTraceSummary } from "./render";
 
 /** Plugin trace source is preferred; the remaining OpenSearch VDB capabilities are fallbacks. */
 export function traceStoreCandidates(plugin: PluginDefinition): ServiceDataSourceReference[] {
+  if (plugin.trace?.reader) return [];
   return openSearchDataSourceCandidates(plugin, plugin.trace?.source?.dataSource);
 }
 
 export interface CollectTraceCliOpts {
   /** Collect-only evidence from the same invocation. Never repeat provider discovery for these IDs. */
+  lookupWindow?: import("@compforge/doctor-plugin").InspectTimeWindow;
   recoveredTraces?: readonly ResolvedPluginTraceId[];
   /** 由 Plugin trace.resolve 解释的不透明 ID，可为业务 ID 或规范 trace ID。 */
   bizIds: readonly string[];
@@ -228,13 +232,18 @@ export async function runCollectTrace(
     useLogger().error(`${error instanceof Error ? error.message : String(error)}`);
     return failure(2, "Trace 采集准备失败");
   }
-  const endpoint = opts.endpoint ?? opts.host ?? process.env.DOCTOR_OPENSEARCH_URL?.trim();
+  const reader = plugin?.trace?.reader;
+  if (reader && [opts.endpoint, opts.host, opts.index, opts.indexDate, opts.username, opts.password].some(v => v !== undefined)) {
+    return failure(2, "当前 Plugin 使用 TraceDB，不能指定 OpenSearch 连接或索引参数");
+  }
+  if (reader && opts.span) return failure(2, "TraceDB 按整条 Trace 读取，请先采集，再用 --from 和 --span 选择本地 span");
+  const endpoint = reader ? undefined : opts.endpoint ?? opts.host ?? process.env.DOCTOR_OPENSEARCH_URL?.trim();
   let runtime: TraceKubernetesRuntime | undefined;
   try {
     runtime = await prepareTraceKubernetes(
       opts,
       commandContext,
-      !endpoint && !plugin?.trace?.source?.dataSource,
+      !reader && !endpoint && !plugin?.trace?.source?.dataSource,
     );
   } catch (err) {
     useLogger().error(`${err instanceof Error ? err.message : String(err)}`);
@@ -245,7 +254,8 @@ export async function runCollectTrace(
     return failure(130, "Trace 采集已取消");
   }
 
-  const index = buildIndexExpr(opts.index, opts.indexDate);
+  const index = reader ? "" : buildIndexExpr(opts.index, opts.indexDate);
+  let readerContext: ManagedPluginContext | undefined;
   const storeDiagnostics: string[] = [];
   const dependencyRuntime = runtime && plugin ? new ServiceDependencyRuntime({
     plugin,
@@ -284,6 +294,7 @@ export async function runCollectTrace(
     } else {
       traces = await resolvePluginTraceIds({
       bizIds,
+      timeWindow: opts.lookupWindow,
       namespace: runtime!.collect.kubernetes.namespace,
       kubeconfig: runtime!.collect.kubernetes.kubeconfig,
       context: runtime!.collect.kubernetes.context,
@@ -295,10 +306,23 @@ export async function runCollectTrace(
     }
   } catch (err) {
     useLogger().error(`${err instanceof Error ? err.message : String(err)}`);
-    return failure(2, "Trace 采集准备失败");
+    return failure(2, reader && err instanceof Error ? err.message : "Trace 采集准备失败");
+  }
+  if (reader) {
+    const selected = new Set<string>();
+    traces = traces.filter(trace => {
+      if (selected.has(trace.traceId)) return true;
+      if (selected.size >= reader.maxTraces) {
+        truncated = { reason: "TraceDB 最多读取 " + reader.maxTraces + " 条不同的 Trace" };
+        return false;
+      }
+      selected.add(trace.traceId);
+      return true;
+    });
   }
   const sources = traces.map(trace => ({
     trace_id: trace.traceId, source_id: trace.sourceId, service: trace.service, resolved_as: trace.resolvedAs,
+    suggest_time: trace.suggestTime, incomplete_reason: trace.incompleteReason,
   }));
   if (window) {
     const seen = new Set<string>();
@@ -329,8 +353,9 @@ export async function runCollectTrace(
     target: { namespace: runtime?.collect.kubernetes.namespace, input_ids: bizIds,
       trace_ids: traces.map(trace => trace.traceId), sources, ...(window ? { window } : {}) },
     inspectionFacts: {},
-    params: { index, page_size: pageSize, selection: window ? "time_range" : "biz_id",
-      pagination_consistency: "live", concurrency, ...(window ? { limit, truncated } : {}) },
+    params: { ...(reader ? { source: "tracedb", max_traces: reader.maxTraces, lookup_window: opts.lookupWindow }
+      : { index, page_size: pageSize, pagination_consistency: "live" }),
+      selection: window ? "time_range" : "biz_id", concurrency, ...(window ? { limit } : {}), truncated },
     startedAt,
   };
   // The target list is evidence even if the Store cannot be reached or collection is cancelled.
@@ -363,6 +388,20 @@ export async function runCollectTrace(
     return preparationFailure(reason);
   }
 
+  let collectSnapshot: ReturnType<typeof traceBatch> | undefined;
+  if (reader) {
+    const service = plugin!.services.find(reader.service);
+    if (!service) return preparationFailure("TraceDB Service 不存在");
+    try {
+      readerContext = await openPluginContext(runtime.executor, runtime.collect.kubernetes, {
+        service, capability: { access: {} }, owner: commandContext, signal: commandContext.signal,
+      });
+      const client = await readerContext.clients.get(reader.source);
+      collectSnapshot = traceBatch(client.reader, reader.maxSpans, commandContext.signal);
+    } catch (error) {
+      return preparationFailure(error instanceof Error ? error.message : "TraceDB 初始化失败");
+    }
+  }
   const traceStores = plugin ? traceStoreCandidates(plugin) : [];
   let preparedStore: PreparedServiceDataSourceDependency | undefined;
   if (traceStores.length && dependencyRuntime) {
@@ -380,7 +419,7 @@ export async function runCollectTrace(
   }
 
   recordStoreDiagnostics("ok");
-  const explicitAuth = resolveOpenSearchAuth(opts.username, opts.password);
+  const explicitAuth = reader ? {} : resolveOpenSearchAuth(opts.username, opts.password);
   const kube: KubectlOptions | undefined = runtime
     ? {
         kubeconfig: runtime.collect.kubernetes.kubeconfig,
@@ -388,7 +427,7 @@ export async function runCollectTrace(
         namespace: runtime.collect.kubernetes.namespace,
       }
     : undefined;
-  const contributions = await traceContributions(plugin?.trace?.analysis);
+  const contributions = await traceContributions(plugin?.trace?.analysis, !!reader);
   const groupIds = bizIds.length ? bizIds : traces.map(trace => trace.bizId);
   const tasks = groupIds.flatMap((bizId, bizIndex) => traces.filter(trace => trace.bizId === bizId)
     .map((trace, traceIndex) => {
@@ -400,6 +439,11 @@ export async function runCollectTrace(
     useLogger().info(`[collect:trace] 采集阶段 trace-id: ${task.trace.traceId}`);
     const artifact = commandContext.artifacts.add({ command: "trace", path: task.outputDir });
     try {
+      if (collectSnapshot) {
+        const outcome = await collectSnapshot(task.trace, task.outputDir, contributions);
+        if (outcome.reason) useLogger("collect").warn("trace " + task.trace.traceId + " " + outcome.reason);
+        return { ...outcome, artifact };
+      }
       const code = await collectTrace({
         traceId: task.trace.traceId,
         spanId: opts.span,
@@ -425,10 +469,10 @@ export async function runCollectTrace(
         if (tone === "warning") useLogger().warn(`${line}`);
         else useLogger().info(`${line}`);
       });
-      return { code, artifact };
+      return { status: commandOutcome(code).status, artifact, reason: undefined };
     } catch (error) {
       useLogger("collect").error(`trace ${task.trace.traceId} 采集失败：${error instanceof Error ? error.message : String(error)}`);
-      return { code: 1, artifact };
+      return { status: CommandStatus.Failed, artifact, reason: undefined };
     }
   }, commandContext.signal)));
   const items: TraceOutput["items"][number][] = groupIds.map(bizId => {
@@ -438,9 +482,14 @@ export async function runCollectTrace(
     const itemStatuses = indexes.map(index => {
       const result = results[index]!;
       if (commandContext.signal.aborted) return CommandStatus.Cancelled;
-      return result.status === "fulfilled" ? commandOutcome(result.value.code).status : CommandStatus.Failed;
+      return result.status === "fulfilled" ? result.value.status : CommandStatus.Failed;
     });
+    const reasons = new Set(indexes.flatMap(index => {
+      const result = results[index]!;
+      return result.status === "fulfilled" && result.value.reason ? [result.value.reason] : [];
+    }));
     return { bizId,
+      ...(reasons.size ? { reason: [...reasons].join("；") } : {}),
       traceIds: indexes.map(index => tasks[index]!.trace.traceId),
       artifactTraceIds: artifactIndexes.map(index => tasks[index]!.trace.traceId),
       status: itemStatuses.length ? aggregateCommandStatus(itemStatuses) : CommandStatus.Failed,
@@ -460,11 +509,11 @@ export async function runCollectTrace(
   })) }, null, 2));
   const status = aggregateCommandStatus(items.map(item => item.status));
   return { status: status === CommandStatus.Ok && truncated ? CommandStatus.Partial : status,
-    output: { items, contributions, selection },
+    output: { items, contributions, selection, ...(reader && { resolutions: traces }) },
     artifacts: [summary, ...items.flatMap(item => item.artifacts), ...healthArtifacts] };
   } finally {
     try {
-      await dependencyRuntime?.close();
+      try { await readerContext?.dispose(); } finally { await dependencyRuntime?.close(); }
     } catch (error) {
       useLogger("collect").warn(`Service capability 依赖清理失败：${error instanceof Error ? error.message : String(error)}`);
     }
@@ -665,6 +714,7 @@ export async function collectTrace(
 }
 
 export interface TraceOutput {
+  readonly resolutions?: readonly ResolvedPluginTraceId[];
   readonly contributions?: TraceContributions;
   readonly selection?: { window?: { from: string; to: string }; limit?: number; truncated?: { reason: string } };
   readonly items: readonly { bizId: string; traceIds: readonly string[]; artifactTraceIds?: readonly string[];

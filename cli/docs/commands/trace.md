@@ -4,7 +4,17 @@
 原始 spans、Node、Measurements、Findings、AgentRun 和 HTML 使用同一份采集结果。
 业务语义和 AgentRun 提取由 Plugin 贡献，Core 不内置业务节点规则。
 
-后端优先由 Plugin 的 trace 数据源配置定位；临时直连使用 `--endpoint <url>`（或
+Plugin 声明 `trace.reader` 时，`trace` 和 `collect` 按 Plugin 解析的 ID 读取 TraceDB 快照。
+同批次的相同 Trace ID 只读一次。每个输入保留独立的来源、覆盖信息和报告页面。
+该模式忽略 OpenSearch 环境变量，拒绝显式 OpenSearch 参数。按单个 span 下钻请在采集后使用 `--from` 和 `--span`。
+只选日志不会触发 TraceDB 检索。
+
+快照返回数与服务端计数相等仍可能存在采样缺口。覆盖未知或不完整时保留可见节点和 HTML，
+命令状态为 partial，关闭依赖完整链路的诊断和测量，并保留原日志窗口。
+`analysis.json` 中的 `collection.coverage` 记录覆盖状态、数量、截断和缺失的父节点。
+原生投影保存在 `spans.jsonl`，离线读取不会查询后端。
+
+使用 OpenSearch 时，Plugin 可通过 `trace.source` 定位数据源。临时直连使用 `--endpoint <url>`（或
 `DOCTOR_OPENSEARCH_URL`）。未配置数据源时仍可自动发现 OpenSearch。`trace` 不再提供
 覆盖后端 Kubernetes Service 的 `--service` 参数。
 

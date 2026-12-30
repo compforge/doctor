@@ -155,7 +155,7 @@ test("missing local span/node fails without remote fallback, including span-only
   for (const selected of [{ span: "missing" }, { node: "missing" }]) {
     const { result } = await offline(join(dir, "manifest.json"), selected);
     expect(result.status).toBe(CommandStatus.Failed);
-    if (result.status === CommandStatus.Failed) expect(result.reason).toContain("不会回连 OpenSearch");
+    if (result.status === CommandStatus.Failed) expect(result.reason).toContain("不会回连 Trace 数据源");
   }
 });
 

@@ -259,11 +259,17 @@ export type ServiceInspectQueryHandler = (
 ) => Promise<readonly ServiceInspectQueryOutcome[]>;
 
 export interface ServiceTraceIdInput {
+  /** Constrain discovery for a composite request, independent of range enumeration. */
+  timeWindow?: InspectTimeWindow;
   /** Opaque input ID. Providers decide whether it is a business ID or a trace ID. */
   bizId: string;
 }
 
 export interface ServiceTraceIdResolution {
+  /** Observed span start in Unix seconds, when known. */
+  suggestTime?: number;
+  /** Explain incomplete discovery even when some IDs could be resolved. */
+  incompleteReason?: string;
   traceId: string;
   resolvedAs: string;
   /** Optional business record that directly carried this trace_id (for example a message ID). */

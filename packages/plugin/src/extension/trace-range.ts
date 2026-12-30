@@ -30,6 +30,8 @@ export function traceRangeOutput(value: unknown, limit: number): TraceRangeResul
   for (const item of result.items) {
     if (!item || typeof item !== "object" || typeof item.traceId !== "string" || !item.traceId.trim()
       || typeof item.resolvedAs !== "string" || !item.resolvedAs.trim()
+      || (item.suggestTime !== undefined && (!Number.isSafeInteger(item.suggestTime) || item.suggestTime < 0))
+      || (item.incompleteReason !== undefined && typeof item.incompleteReason !== "string")
       || (item.sourceId !== undefined && typeof item.sourceId !== "string")) {
       throw new Error("trace.range returned an invalid trace resolution");
     }

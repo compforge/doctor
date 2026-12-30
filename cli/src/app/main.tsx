@@ -14,7 +14,7 @@ import { writeOutput } from "../terminal/output";
 //   doctor mem               → 选择后端、attach Python 进程并回传对象堆（collect/）
 //   doctor mema              → 在本机解析并诊断一个或多个对象堆（collect/）
 //   doctor cpu               → 无 server 直连采集：pod Python CPU 线程栈证据包（collect/）
-//   doctor trace             → 无 server 直连采集：OpenSearch 下载 trace 全量 span（collect/）
+//   doctor trace             → 按 Plugin 的 TraceDB 或 OpenSearch 配置采集 span（collect/）
 //   doctor store             → 从 Service Pod 提取 Store 配置并诊断 DB/VDB/S3/Redis（collect/）
 //   doctor log               → 按 Service 与时间窗口采集 Pod 和自定义日志（collect/）
 //   doctor data              → 先扩展业务 ID，再汇集各 Service 声明的数据（collect/）
@@ -167,9 +167,9 @@ function withTraceOptions(cmd: CommandT): CommandT {
     .option("--until-time <timestamp>", "时间范围终点（RFC3339；缺省为本次命令开始时刻）")
     .option("--limit <n>", "传给 trace.range 的目标上限（默认 50；Plugin 可按候选记录限量）")
     .option("--concurrency <n>", "同时采集的 trace 数（默认 2）")
-    .option("--from <manifest>", "仅使用已下载的 manifest 证据，不访问 Kubernetes / OpenSearch")
+    .option("--from <manifest>", "仅使用已下载的 manifest 证据，不访问 Kubernetes 或远端 Trace 数据源")
     .option("--trace-file <path>", "导入单条 Jaeger trace JSON/JSONL，离线投影并生成报告")
-    .option("--span <span-id>", "在线只采集指定 span；离线查看该 span 的完整证据")
+    .option("--span <span-id>", "OpenSearch 在线只采集指定 span，离线查看该 span 的完整证据")
     .option("--node <node-id>", "离线查看 node 及其关联 spans（需要 --from）")
     .addOption(new Option("--view <view>", "trace: default/agent；node: default/measurements/timeline")
       .choices(["default", "agent", "measurements", "timeline"]))
