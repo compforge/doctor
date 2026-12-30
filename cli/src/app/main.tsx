@@ -247,7 +247,7 @@ function withDataOptions(cmd: CommandT, defaultServiceNames: readonly string[]):
 function withCollectOptions(cmd: CommandT): CommandT {
   return withBizIdInputs(cmd, "需要联合采集的业务 ID；可重复传入")
     .option("--include <kinds>", "要编排的命令：inspect、tenant、data、trace、log；逗号分隔，交互模式缺省时多选")
-    .option("--tenant-id <id>", "传给 doctor tenant 的租户 ID")
+    .option("--tenant-id <id>", "显式指定租户 ID，省略租户参数时可由业务 ID 解析")
     .option("--tenant-name <name>", "传给 doctor tenant 的租户名")
     .option("--deployment-config", "传给 inspect：采集 Deployment Env/ConfigMap")
     .option("--no-deployment-config", "不采集 Deployment Env/ConfigMap")

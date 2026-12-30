@@ -118,6 +118,13 @@ validate domain input
 组合命令逐个调用已选择的子命令；一个子命令不可用时，其它独立子命令仍可执行。子命令的必要条件
 不能简单合并成父命令的全局门槛，否则缺少一种证据能力就会阻断整个概览或采集。
 
+子命令执行顺序与扩展查询的依赖顺序可以不同。消费方声明所需的关系，Core 根据 `data.id` 的
+`accepts` 和 `expands` 选择能够提供它的扩展。已知输入 Identity 后即可执行这些查询。
+例如 [Tenant 按业务 ID 确定租户](commands/collect.md#tenant-保持独立聚合粒度) 时先查询直接归属，
+无需启动 Data 命令。Data 轮到执行时复用本轮等价查询的结果，再根据实际返回的关系展开下一轮。
+每个子命令仍独立完成自己的诊断和交付。复用以目标、提供方、Identity、约束与上游证据为准，
+仅有相同的 Extension kind 不足以确认两次查询等价。
+
 Input 可以提供 `idempotencyKey(): string`，显式声明本次逻辑执行的身份。`defineCommand` 在输入校验后，
 按 Command 定义身份和 key 在当前 CommandContext 中合并调用：正在执行时等待同一个 Promise，包括资源
 清理；已完成时返回原状态、Output 和 Artifacts，不产生 skipped 状态。未提供方法时每次独立

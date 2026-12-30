@@ -56,11 +56,26 @@ data.id 的 input 是 Query 列表，output 是逐 Identity 的 collected / fail
 - `RelationFact`：可选通过 `expands` 声明目标 Identity kind，并返回已由现场数据证明的关联。一个 Service
   可以同时提供领域 Fact 与 RelationFact，目标 Identity 也可以交给后续 Service 查询。
 
-Identity expansion 由共享 Inspect 执行，Data 与 Log 可按各自声明的范围调用；需要规范 `trace_id` 的
+Identity expansion 由共享 Inspect 执行，Data、Tenant 与 Log 可按各自声明的范围调用；需要规范 `trace_id` 的
 Trace 使用 `trace.resolve`。Log 的独立关联查询与本轮复用见 [Log](log.md#对象关联日志)。
 
 具体 Plugin capability 自己解释 Service 环境、建立数据库访问并执行固定查询；Catalog 的 Inspect 契约
 只回答“能贡献什么业务数据”，不会把 Database client 或业务连接规则注入 Plugin。
+
+## 租户归属关系
+
+可证明业务 ID 所属租户的 `data.id` 扩展在 `accepts` 中声明 `biz_id`，在 `expands` 中声明 `tenant_id`。
+SDK 的 `TENANT_OWNERSHIP` 约定以下直接关系。仅在确认整个输入的租户归属后返回，不能从截断的样本猜测。
+
+```ts
+{ factType: "relation", schemaVersion: 1, kind: "belongs_to_tenant",
+  from: query.identity, to: { kind: "tenant_id", value: tenantId } }
+```
+
+[Collect 的 Tenant](collect.md#tenant-保持独立聚合粒度) 只读取输入 ID 的直接归属。关联对象的租户、
+记录里的同名字段和仅供展示的 identifiers 都不能替代该关系。
+同一轮扩展共享轮次开始时的上游证据。这样增加同轮其他提供方时，同一目标、约束与上游证据下的
+查询仍可复用。后续轮次能读取已有轮次的结果。
 
 ## ID 查询流程
 

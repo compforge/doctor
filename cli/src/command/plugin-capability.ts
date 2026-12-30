@@ -1,10 +1,11 @@
-import { connectionDataSources, supportsLogs, type PluginDefinition } from "@compforge/doctor-plugin";
+import { connectionDataSources, requireDataIdExtension, requireDataPageExtension, supportsLogs, type PluginDefinition } from "@compforge/doctor-plugin";
 
 export type PluginCapabilityRequirement = "required" | "preferred";
 
 export type PluginCapabilityReference =
   | { scope: "resource"; name: "dataSources" | "logs" | "cases" | "resources" }
-  | { scope: "extension"; name: string };
+  | { scope: "extension"; name: string; supportsTenant?: boolean }
+  | { scope: "relation"; name: string; from: string; to: string };
 
 export interface PluginCapabilityNeed {
   capability: PluginCapabilityReference;
@@ -33,6 +34,7 @@ export interface PluginCapabilityEvaluation {
 }
 
 export function pluginCapabilityLabel(capability: PluginCapabilityReference): string {
+  if (capability.scope === "extension" && capability.supportsTenant) return "extension.data.page (supportsTenant)";
   return `${capability.scope}.${capability.name}`;
 }
 
@@ -41,7 +43,17 @@ function capabilityProviders(
   capability: PluginCapabilityReference,
 ): readonly string[] {
   if (!plugin) return [];
-  if (capability.scope === "extension") return [...new Set(plugin.services.extensions(capability.name).map(item => item.service.name))];
+  if (capability.scope === "relation") {
+    return plugin.services.extensions("data.id").flatMap(({ service, extension }) => {
+      const provider = requireDataIdExtension(extension);
+      return provider.accepts.includes(capability.from) && provider.expands?.includes(capability.to) ? [service.name] : [];
+    });
+  }
+  if (capability.scope === "extension") {
+    const providers = plugin.services.extensions(capability.name);
+    return [...new Set(providers.filter(item => !capability.supportsTenant || requireDataPageExtension(item.extension).supportsTenant)
+      .map(item => item.service.name))];
+  }
   return plugin.services.services.filter(service => capability.name === "dataSources" ? connectionDataSources(service).length > 0
     : capability.name === "resources" ? Boolean(service.resources?.length)
     : capability.name === "cases" ? Boolean(service.cases?.length) : supportsLogs(service)).map(service => service.name);

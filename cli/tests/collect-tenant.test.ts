@@ -1,3 +1,7 @@
+import { inspectExtension } from "../../packages/plugin/tests/extension-fixture";
+import { collectCommand } from "../src/collect/composite";
+import * as pluginContext from "../src/plugin/context";
+import * as kube from "../src/command/kubernetes-target";
 import { PageValue, pageCodec } from "../../packages/plugin/tests/page-value-fixture";
 import { expect, mock, spyOn, test } from "bun:test";
 import { dirname, join } from "node:path";
@@ -123,3 +127,76 @@ for (const byName of [false, true]) test(`Tenant resolves names but accepts IDs 
     expect(list).not.toHaveBeenCalled();
   } finally { prepare.mockRestore(); access.mockRestore(); environment.mockRestore(); await context.disposeClients(); }
 });
+
+// @case id=tenant-direct-owner,desc=先按归属关系选择扩展,expect=Data 复用根查询且仅在需要时展开关联
+for (const mode of ["both", "tenant", "conflict", "missing", "failed", "explicit", "reverse"]) {
+  test("collect resolves direct tenant ownership without a directory: " + mode, async () => {
+    const calls: string[] = [];
+    const component = { name: "fixture", repository: { forge: { name: "test" }, path: "fixture" } };
+    const catalog = createServiceCatalog([
+      { name: "other", component, workloads: [], extensions: [inspectExtension({
+        access: {}, accepts: ["biz_id"], provides: ["record"], expands: ["other_id"],
+        inspect: async (_ctx, queries) => {
+          calls.push("other");
+          return queries.map(({ identity }) => ({ identity, status: "collected", result: {
+            resolution: { inputId: identity.value, resolvedAs: "other", identifiers: {} },
+            facts: [{ factType: "record", kind: "record", recordKey: identity.value, record: {}, schemaVersion: 1 }],
+          } }));
+        },
+      })] },
+      { name: "records", component, workloads: [], extensions: [
+        inspectExtension({
+          access: {}, accepts: ["biz_id", "child"], provides: ["record"], expands: ["tenant_id", "child"],
+          inspect: async (_ctx, queries) => {
+            calls.push(queries[0]!.identity.kind);
+            return queries.map(({ identity }) => {
+              const second = identity.value === "b";
+              if (mode === "failed" && second) return { identity, status: "failed", reason: "offline" };
+              const owner = identity.kind === "child" || (mode === "conflict" && second) ? "t2" : "t1";
+              return { identity, status: "collected", result: {
+                resolution: { inputId: identity.value, resolvedAs: identity.kind, identifiers: {} },
+                facts: mode === "missing" && second ? [] : [
+                  { factType: "relation", kind: "belongs_to_tenant", schemaVersion: 1, from: identity, to: { kind: "tenant_id", value: owner } },
+                  { factType: "relation", kind: "child", schemaVersion: 1, from: identity, to: { kind: "child", value: "shared" } },
+                ],
+              } };
+            });
+          },
+        }),
+        { ...bots, run: withSummary({ title: "Bots", fields: [] }, async (_ctx, query: { tenantId?: string; page: number; pageSize: number }) => {
+          calls.push("page:" + query.tenantId);
+          return { items: [], page: query.page, pageSize: query.pageSize, total: 0 };
+        }) },
+      ] },
+    ]);
+    const ctx = new CommandContext({}, undefined, { plugin: { ...plugin, services: catalog } });
+    const env = spyOn(ctx, "ensureEnvironment").mockResolvedValue(undefined);
+    const target = spyOn(kube, "resolveKubernetesCommandConfig").mockResolvedValue({
+      profileName: "default", kubernetes: { namespace: "test", namespaceSource: "prompt", kubeconfigSource: "kubectl-default" },
+    });
+    const open = spyOn(pluginContext, "openPluginContext").mockResolvedValue({
+      signal: ctx.signal, dispose: async () => {},
+    } as pluginContext.ManagedPluginContext);
+    try {
+      const result = await collectCommand.run(ctx, { namespace: "test", since: "1h", bizIds: ["a", "b"],
+        kinds: mode === "tenant" || mode === "explicit" ? ["tenant"] : mode === "reverse" ? ["data", "tenant"] : ["tenant", "data"],
+        ...(mode === "explicit" ? { tenantId: "manual" } : {}) });
+      const manifest = JSON.parse(readFileSync(result.artifacts.find(item => item.command === "collect")!.path, "utf8"));
+      if (mode === "explicit") expect(calls).toEqual(["page:manual"]);
+      else if (mode === "tenant") expect(calls).toEqual(["biz_id", "page:t1"]);
+      else if (mode === "reverse") expect(calls).toEqual(["other", "biz_id", "child", "page:t1"]);
+      else if (mode === "both") expect(calls).toEqual(["biz_id", "page:t1", "other", "child"]);
+      else {
+        expect(calls).toEqual(["biz_id", "other", "child"]);
+        expect(result.output?.steps[0]).toHaveProperty("skipped");
+        expect(manifest.target.tenant_id).toBeUndefined();
+        return;
+      }
+      expect(manifest.target.tenant_id).toBe(mode === "explicit" ? "manual" : "t1");
+    } finally {
+      env.mockRestore(); target.mockRestore(); open.mockRestore();
+      for (const artifact of ctx.artifacts.list()) rmSync(dirname(artifact.path), { recursive: true, force: true });
+      await ctx.disposeClients();
+    }
+  });
+}
