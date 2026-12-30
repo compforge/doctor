@@ -2,11 +2,34 @@ import type { OpenSearchConnectionPlan } from "../../../datasource/opensearch/ac
 export type { OpenSearchConnectionPlan } from "../../../datasource/opensearch/access";
 import { KubectlExecutor, type Executor, type KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 import { serviceIdentity } from "@compforge/harness-toolbox/kubernetes/service";
-import {
-  parseOpenSearchEndpoint,
-  pickOpenSearchService,
-} from "../../../infra/search/opensearch";
+import { parseOpenSearchEndpoint, type OpenSearchAuth } from "@compforge/harness-toolbox/search/opensearch";
+import { pickOpenSearchService } from "../../../datasource/opensearch/k8s";
 import type { StepInput } from "../../evidence";
+
+const USER_KEYS = ["DOCTOR_OPENSEARCH_USER", "DOCTOR_OPENSEARCH_USERNAME"];
+const PASS_KEYS = ["DOCTOR_OPENSEARCH_PASSWORD"];
+
+export function resolveOpenSearchAuth(
+  username?: string,
+  password?: string,
+  env: Record<string, string | undefined> = process.env,
+): OpenSearchAuth {
+  if (username && password) return { username, password };
+  const envUser = USER_KEYS.map((key) => env[key]?.trim()).find(Boolean);
+  const envPass = PASS_KEYS.map((key) => env[key]?.trim()).find(Boolean);
+  if (envUser && envPass) return { username: envUser, password: envPass };
+  return {};
+}
+
+/** Evidence never includes endpoint credentials. Bare endpoints retain scheme discovery in VDB config. */
+export function safeOpenSearchEndpoint(value: string | undefined, field: "safeUrl" | "safeEndpoint" = "safeUrl"): string | undefined {
+  if (!value) return undefined;
+  try {
+    return parseOpenSearchEndpoint(value)[field];
+  } catch {
+    return undefined;
+  }
+}
 
 export interface OpenSearchConnectionConfirmation {
   connection?: OpenSearchConnectionPlan;
@@ -38,63 +61,31 @@ export async function confirmOpenSearchConnection(
   log: OpenSearchAccessLog,
   injectedExecutor?: Executor,
 ): Promise<OpenSearchConnectionConfirmation> {
-  if (opts.endpoint) {
-    try {
-      const parsed = parseOpenSearchEndpoint(opts.endpoint);
-      return {
-        connection: {
-          kind: "direct",
-          endpoint: parsed.safeEndpoint,
-          username: parsed.username,
-          password: parsed.password,
-        },
-        evidenceTarget: { endpoint: parsed.safeUrl },
-        steps: [],
-      };
-    } catch (error) {
-      return {
-        steps: [],
-        failure: {
-          title: "OpenSearch endpoint 无效",
-          reason: error instanceof Error ? error.message : String(error),
-        },
-      };
-    }
-  }
-
+  const endpoint = opts.endpoint || opts.configuredEndpoint;
   let configured;
-  if (opts.configuredEndpoint) {
-    try {
-      configured = parseOpenSearchEndpoint(opts.configuredEndpoint);
-    } catch (error) {
-      return {
-        steps: [],
-        failure: {
-          title: "OpenSearch endpoint 无效",
-          reason: error instanceof Error ? error.message : String(error),
-        },
-      };
-    }
-    if (!opts.serviceName) {
-      const identity = serviceIdentity(configured.host, opts.kube?.namespace ?? "default");
-      if (!identity) {
-        return {
-          connection: {
-            kind: "target",
-            endpoint: configured.safeEndpoint,
-            username: configured.username,
-            password: configured.password,
-          },
-          evidenceTarget: { endpoint: configured.safeUrl },
-          steps: [],
-        };
-      }
-    }
+  try {
+    configured = endpoint ? parseOpenSearchEndpoint(endpoint) : undefined;
+  } catch (error) {
+    return { steps: [], failure: {
+      title: "OpenSearch endpoint 无效",
+      reason: error instanceof Error ? error.message : String(error),
+    } };
   }
-
-  const identity = configured
+  const identity = configured && !opts.endpoint
     ? serviceIdentity(configured.host, opts.kube?.namespace ?? "default")
     : undefined;
+  if (configured && (opts.endpoint || (!opts.serviceName && !identity))) {
+    return {
+      connection: {
+        kind: opts.endpoint ? "direct" : "target",
+        endpoint: configured.safeEndpoint,
+        username: configured.username,
+        password: configured.password,
+      },
+      evidenceTarget: { endpoint: configured.safeUrl },
+      steps: [],
+    };
+  }
   const namespace = identity?.namespace ?? opts.kube?.namespace;
   const serviceName = opts.serviceName ?? identity?.name;
   const executor = injectedExecutor ?? new KubectlExecutor({ ...(opts.kube ?? {}), namespace });

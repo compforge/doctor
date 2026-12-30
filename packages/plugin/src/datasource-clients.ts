@@ -58,7 +58,7 @@ export function s3DataSource(key: string, resolve: (context: PluginClientContext
 
 export function vdbDataSource(key: string, resolve: (context: PluginClientContext) => Promise<ServiceVdbClient["target"]>): PluginDataSource<ServiceVdbClient> {
   return configuredSource(key, resolve, async (target, context) => {
-    const { OpenSearchClient } = await import("@compforge/harness-toolbox/vectordb/opensearch");
+    const { OpenSearchClient } = await import("@compforge/harness-toolbox/search/opensearch");
     if (target.backend !== "opensearch" || !target.endpoint) throw new Error("VDB source 需要 opensearch endpoint");
     return { access: new OpenSearchClient(async () => ({ node: target.endpoint!,
       auth: { username: target.username, password: target.password }, requestTimeoutMs: 15_000 }), new ManagedTransport([kubernetesTransport(context)]), { signal: context.signal }) };

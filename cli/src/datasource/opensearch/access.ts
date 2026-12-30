@@ -1,8 +1,8 @@
 import { clientKey, ClientManager, type Client } from "@compforge/harness-common";
 import { DirectTransport, Transport, ServicePortForwardTransport, type TransportPath } from "@compforge/harness-toolbox/transport";
-import { OpenSearchClient, type OpenSearchAuth, type OpenSearchLifecycle, type SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
+import { OpenSearchClient, type OpenSearchAuth, type OpenSearchLifecycle, type SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import type { KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
-import type { OpenSearchService } from "../../infra/search/opensearch/k8s";
+import type { OpenSearchService } from "./k8s";
 import { connectPodRelay, podRelayProvider } from "../pod-relay";
 import { bindEffectiveKubernetesContext } from "../../infra/k8s/environment";
 import { kubernetesClientSource } from "../../infra/k8s/resources";

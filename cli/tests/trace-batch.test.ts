@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import { Client as OpenSearchDriver } from "@opensearch-project/opensearch";
-import { OpenSearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
+import { OpenSearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import { finalizeResult } from "./report-fixture";
 import { readBundleText, readBundleIndex } from "./bundle-fixture";
 import { traceExtension } from "../../packages/plugin/tests/extension-fixture";
@@ -206,7 +206,7 @@ for (const store of [false, true]) for (const { mode, evidence } of failureModes
   const probe = spyOn(OpenSearchEngine.prototype, "ping").mockImplementation(function (this: OpenSearchEngine, signal) {
     if (mode === "invalid-argument") {
       const error = Object.assign(new TypeError('The "options.servername" property is invalid.'), { code: "ERR_INVALID_ARG_VALUE" });
-      error.stack = 'TypeError: sensitive protocol body\n    at originalProbe (node:tls:123:45)\n    at request (https://reader:credential@fixture.test/client.js?token=signed:9:2)';
+      error.stack = 'TypeError: sensitive protocol body\n    at originalProbe (node:tls:123:45)\n    at request (https://fixture-user-72:fixture-pass-83@fixture.test/client.js?token=fixture-token-94:9:2)';
       return Promise.reject(error);
     }
     return ping.call(this, signal, 50);
@@ -245,7 +245,7 @@ for (const store of [false, true]) for (const { mode, evidence } of failureModes
       expect(log).toContain("OpenSearch connect failed error=AggregateError");
       expect(log.match(/at originalProbe \(node:tls:123:45\)/g)).toHaveLength(1);
       expect(log).toContain("argument=options.servername");
-      for (const secret of ["sensitive protocol body", "reader", "credential", "signed"]) expect(log).not.toContain(secret);
+      for (const secret of ["sensitive protocol body", "fixture-user-72", "fixture-pass-83", "fixture-token-94"]) expect(log).not.toContain(secret);
     }
     expect(log).not.toContain("Authorization");
   } finally {

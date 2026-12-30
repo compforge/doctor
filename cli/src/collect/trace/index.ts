@@ -5,7 +5,7 @@ import { useLogger } from "../../terminal/log";
 // Render consumes that evidence; root Delivery owns the final files and their lifetime.
 import type { PluginDefinition } from "@compforge/doctor-plugin";
 import type { Executor, KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
-import type { SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
+import type { OpenSearchAuth, SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import type { TraceContributions } from "@compforge/trace-harness";
 import { ConcurrencyPool } from "@compforge/harness-toolbox/concurrency";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -19,11 +19,6 @@ import {
   resolveKubernetesCommandConfig,
   type KubernetesCommandConfig,
 } from "../../command/kubernetes-target";
-import {
-  parseOpenSearchEndpoint,
-  resolveOpenSearchAuth,
-  type OpenSearchAuth,
-} from "../../infra/search/opensearch";
 import { resolvePluginTraceIds, type ResolvedPluginTraceId } from "../../plugin/trace-id";
 import { resolvePluginTraceRange } from "../../plugin/trace-range";
 import {
@@ -33,6 +28,8 @@ import { EvidenceBundle, type OutcomeDecl } from "../evidence";
 import { evaluateCollectOutcome } from "../outcome";
 import {
   confirmOpenSearchConnection,
+  resolveOpenSearchAuth,
+  safeOpenSearchEndpoint,
   prepareOpenSearchAccess,
   type OpenSearchAccessPreparation,
 } from "../shared/opensearch-access";
@@ -42,7 +39,7 @@ import {
   type PreparedServiceDataSourceDependency,
   type ServiceDataSourceReference,
 } from "../shared/service-dependency";
-import { buildIndexExpr } from "./opensearch";
+import { buildIndexExpr } from "./jaeger-index";
 import { probeTrace } from "./probe";
 import { buildTraceSummary } from "./render";
 import { exportTraceSnapshot, TRACE_FILES } from "./snapshot";
@@ -175,15 +172,6 @@ export function resolveTraceHtmlPath(output: string | undefined, reportName: str
   if (!output) return join(".", `${reportName}.html`);
   if (/\.(?:tar\.gz|tgz)$/i.test(output)) throw new Error("--format html 的输出路径不能使用 .tar.gz/.tgz 后缀");
   return output.toLowerCase().endsWith(".html") ? output : `${output}.html`;
-}
-
-function safeOpenSearchEndpoint(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    return parseOpenSearchEndpoint(value).safeUrl;
-  } catch {
-    return undefined;
-  }
 }
 
 /** commander action 入口：参数校验 + 组装通道，核心流程在 collectTrace（可注入 SearchEngine 测试） */

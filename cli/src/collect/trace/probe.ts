@@ -1,8 +1,8 @@
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
+import type { SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
+import { JaegerReader } from "@compforge/harness-toolbox/tracedb/jaeger";
 import type { EvidenceBundle } from "../evidence";
-import { countSpans, downloadSpans } from "./opensearch";
 
 export interface TraceOperationStats {
   service: string;
@@ -106,11 +106,14 @@ export async function probeTrace(
   bundle: EvidenceBundle,
   log: (line: string) => void,
 ): Promise<TraceProbeResult> {
-  const traceId = opts.traceId;
+  const { traceId, spanId, pageSize, signal } = opts;
+  const selection = { traceId, spanId };
   log(`[collect] 查询 span 总数（trace_id=${traceId}，index=${opts.index}）…`);
+  let reader: JaegerReader;
   let count: number;
   try {
-    count = await countSpans(search, opts.index, traceId, opts.spanId);
+    reader = new JaegerReader(search, opts.index);
+    count = await reader.countSpans(selection, signal);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     bundle.fill("count", { status: "failed", reason });
@@ -127,12 +130,13 @@ export async function probeTrace(
   log(`[collect] 下载 ${count} 个 span…`);
   const spansPath = join(opts.outputDir, "spans.jsonl");
   const stats = newTraceStats();
-  let downloaded: number;
   try {
-    downloaded = await downloadSpans(search, opts.index, traceId, opts.pageSize, (sources) => {
+    // @spec Persist each page before requesting another so a later failure preserves the evidence.
+    // @link cli/docs/commands/trace-diagnosis.md
+    for await (const sources of reader.spanPages({ ...selection, pageSize }, signal)) {
       appendFileSync(spansPath, `${sources.map((source) => JSON.stringify(source)).join("\n")}\n`, "utf-8");
       accumulateStats(stats, sources);
-    }, opts.spanId, opts.signal);
+    }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     bundle.fill("download", { status: "failed", reason });
@@ -145,6 +149,7 @@ export async function probeTrace(
     };
   }
 
+  const downloaded = stats.total;
   const complete = downloaded === count;
   bundle.fill("download", {
     status: complete ? "ok" : "failed",

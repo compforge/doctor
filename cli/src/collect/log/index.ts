@@ -37,7 +37,7 @@ import { EvidenceBundle } from "../evidence";
 import { collectCommandOutcome, evaluateCollectOutcome } from "../outcome";
 import { recordFailureBundle } from "../output/failure-bundle";
 import { ServiceDependencyRuntime } from "../shared/service-dependency";
-import { buildIndexExpr } from "../trace/opensearch";
+import { buildIndexExpr } from "../trace/jaeger-index";
 import {
   buildLogPattern,
   resolveLogServiceSelection,

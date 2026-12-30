@@ -9,12 +9,7 @@ import type { CommandContext } from "../../command";
 import { resolveKubernetesCommandContext } from "../../command";
 import type { KubernetesCommandConfig } from "../../command/kubernetes-target";
 import type { Executor, KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
-import type { SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
-import {
-  parseOpenSearchEndpoint,
-  resolveOpenSearchAuth,
-  type OpenSearchAuth,
-} from "../../infra/search/opensearch";
+import type { OpenSearchAuth, SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import { enforceKubernetesAccess } from "../../terminal/kubernetes-access";
 
 import { useLogger } from "../../terminal/log";
@@ -24,6 +19,8 @@ import { resolveStoreProviderConfig } from "../store/config";
 import { confirmInspectedVdbTarget, confirmVdbTarget } from "../store/vdb/configuration";
 import {
   confirmOpenSearchConnection,
+  resolveOpenSearchAuth,
+  safeOpenSearchEndpoint,
   prepareOpenSearchAccess,
   type OpenSearchAccessPreparation,
 } from "./opensearch-access";
@@ -96,14 +93,6 @@ export interface ServiceDependencyRuntimeOptions {
   username?: string;
   password?: string;
   log(line: string, tone?: "info" | "warning"): void;
-}
-
-function safeEndpoint(value: string): string {
-  try {
-    return parseOpenSearchEndpoint(value).safeUrl;
-  } catch {
-    return "<invalid endpoint>";
-  }
 }
 
 /**
@@ -209,7 +198,7 @@ export class ServiceDependencyRuntime {
     if (!this.options.endpoint && capability?.kind === "vdb" && capability.source) {
       const client = await borrowServiceClient(this.options.commandContext, this.options.collect,
         this.options.executor, service, capability, capability.source);
-      const endpoint = client.target.endpoint ? safeEndpoint(client.target.endpoint) : undefined;
+      const endpoint = client.target.endpoint ? safeOpenSearchEndpoint(client.target.endpoint) ?? "<invalid endpoint>" : undefined;
       // The root owns this client; closing a dependency view cannot close sibling consumers.
       const evidenceTarget = { service, dataSource, endpoint, channel: "plugin" };
       const preparation: OpenSearchAccessPreparation = {
@@ -257,7 +246,7 @@ export class ServiceDependencyRuntime {
         };
       }
       if (configuredEndpoint) {
-        useLogger("collect").info(`Service ${service}（Store ${dataSource}）提供配置：OpenSearch endpoint=${safeEndpoint(configuredEndpoint)}`);
+        useLogger("collect").info(`Service ${service}（Store ${dataSource}）提供配置：OpenSearch endpoint=${safeOpenSearchEndpoint(configuredEndpoint) ?? "<invalid endpoint>"}`);
       } else {
         this.options.log(
           confirmed.reason ?? "业务 Service 未提供 OpenSearch endpoint，将自动发现",

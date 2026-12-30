@@ -62,7 +62,7 @@ import {
   parseMinioDriveCapacityMetrics,
   parseMinioTenantCapacity,
 } from "../src/infra/object-store/s3/minio";
-import type { OpenSearchReadApi } from "../src/infra/search/opensearch";
+import type { OpenSearchReadApi } from "@compforge/harness-toolbox/search/opensearch";
 import { renderForDelivery } from "./report-fixture";
 import { startS3Fixture } from "./s3-fixture";
 

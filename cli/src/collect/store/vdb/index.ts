@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { DOCTOR_CLI_VERSION } from "../../../app/version";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import { commandOutcome, type CommandResult, type CommandStatus, type CommandContext } from "../../../command";
-import type { SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
-import { parseOpenSearchEndpoint } from "../../../infra/search/opensearch";
+import type { SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
+import { safeOpenSearchEndpoint } from "../../shared/opensearch-access";
 
 import { useLogger } from "../../../terminal/log";
 import { runCollect } from "../../engine";
@@ -38,15 +38,6 @@ export function defaultStoreVdbBundleName(now: Date): string {
   const p = (value: number) => String(value).padStart(2, "0");
   const timestamp = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
   return `doctor-store-vdb-${timestamp}`;
-}
-
-function safeEndpoint(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    return parseOpenSearchEndpoint(value).safeEndpoint;
-  } catch {
-    return undefined;
-  }
 }
 
 export async function runStoreVdb(
@@ -103,7 +94,7 @@ export async function runStoreVdb(
         container: source?.container ?? config.target?.container,
         store: config.store,
         service: config.service,
-        endpoint: safeEndpoint(config.endpoint),
+        endpoint: safeOpenSearchEndpoint(config.endpoint, "safeEndpoint"),
         provider_service: storeConfig.service,
       },
       startedAt,
