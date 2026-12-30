@@ -1,8 +1,8 @@
 # doctor trace
 
 `trace` 先采集并标准化 trace/span，再在同一份本地证据上选择 view 和 render format。
-原始 spans、Node、Measurements、Findings、AgentRun 和 HTML 使用同一份采集结果。
-业务语义和 AgentRun 提取由 Plugin 贡献，Core 不内置业务节点规则。
+原始 spans、Node、Measurements、Findings、SessionView 和 HTML 使用同一份采集结果。
+业务语义和 SessionView 提取由 Plugin 贡献，Core 不内置业务节点规则。
 
 Plugin 声明 `trace.reader` 时，`trace` 和 `collect` 按 Plugin 解析的 ID 读取 TraceDB 快照。
 同批次的相同 Trace ID 只读一次。每个输入保留独立的来源、覆盖信息和报告页面。
@@ -45,11 +45,11 @@ doctor trace --from ./evidence --node <node-id> --view timeline --format html -o
 
 Node ID 从 default/agent 文本中的 `nodes` 源引用或 `tree.json` 获取；Agent 视图可能包含合成展示行，
 其 `id` 不一定是原始 Node ID。批量证据中 ID 有歧义时，使用单条 trace 的 artifact manifest。
-没有 AgentRun 提取结果时，agent view 明确显示 `not_available`。
+没有 SessionView 提取结果时，agent view 明确显示 `not_available`。
 
 ## 本地分析与边界
 
-`analysis.json` 使用 Doctor snapshot schema 2，保存标准化数据和采集时的 default/agent 展示投影，
+`analysis.json` 使用 Doctor snapshot schema 3，保存标准化数据、可选的 `session_views`和采集时的 default/agent 展示投影，
 离线直接读取保存的提取结果和 Detector 发现。节点调用明细可从保存的 Measurements 和调用来源
 按需准备，再由 Trace Harness 的同一个 View 渲染成 text、JSON、HTML。`view.json` / `view.txt` 保存选中视图，
 根 `views.json` / `views.txt` 汇集批量结果，manifest 只索引文件。

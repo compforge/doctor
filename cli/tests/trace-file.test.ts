@@ -1,5 +1,5 @@
 import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
-import { createAgentRunIR } from "@compforge/trace-harness";
+import { fixtureSessionViews } from "./trace-session-fixture";
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,12 +38,9 @@ test("local import applies Plugin analysis without preparing online resolution o
     trace: { source: { dataSource: { service: "unreachable", dataSource: "absent" } }, analysis: {
       specs: [{ kind: "http", matches: span => span.name === "POST /entry", value: () => "plugin-owned value" }],
       measurementFilter: node => node.node_id === "root",
-      agentRunExtractor: { extract: trace => {
+      sessionViewExtractor: { extract: trace => {
         extractions++;
-        return createAgentRunIR(trace.trace_id, [{ id: "run", name: "fixture-agent", start_ms: 1000,
-          duration_ms: 20, source_node_ids: ["root"], items: [{ kind: "agent-turn", id: "turn", name: "turn",
-            start_ms: 1001, duration_ms: 10, items: [{ kind: "tool-call", id: "tool",
-              name: "fixture-tool", start_ms: 1001, duration_ms: 10, source_node_ids: ["child"] }] }] }]);
+        return fixtureSessionViews(trace.trace_id);
       } },
     } },
   };

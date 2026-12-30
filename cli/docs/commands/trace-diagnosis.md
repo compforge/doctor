@@ -68,7 +68,7 @@ Manifest 输出一份 JSON，`bundle_root` 是命令退出后仍保留的临时�
 
 `--trace-file` 是另一条本地入口：trace-harness 解析一条 Jaeger UI JSON、JSON 数组或 JSONL trace，
 Doctor 保存原文件和展开后的 `spans.jsonl`，从投影步骤进入同一套 snapshot、HTML 和 Bundle 交付。
-它加载当前 Plugin 的纯分析声明，复用在线入口的 spec、measurement filter 与 AgentRun extractor；
+它加载当前 Plugin 的纯分析声明，复用在线入口的 spec、measurement filter 与 `sessionViewExtractor`；
 未配置 Plugin 时使用通用 GenAI 分析。导入不调用业务 ID 解析、不准备数据源，也不访问 Kubernetes 或
 OpenSearch；分析使用的 Plugin 身份写入采集记录。一个文件含多条 trace 时需先拆分，以免静默丢失。
 `--from` 则读取已有 Doctor manifest 和冻结分析结果，只做离线下钻或重渲染，不重新运行 Detector。
@@ -80,7 +80,7 @@ OpenSearch；分析使用的 Plugin 身份写入采集记录。一个文件含�
 Bundle 搬迁后以 manifest 实际所在目录解析路径，拒绝越界路径和符号链接。
 
 - `tree.json`：版本化的轻量索引，包含 `roots[]`、父子节点 ID、类型、服务、时间和 node → span 映射。
-- `analysis.json`：采集时冻结的节点事实、完整归一化 span 属性、Measurements 与 Agent Run 投影。
+- `analysis.json`：采集时冻结的节点事实、完整归一化 span 属性、Measurements 与 SessionView 投影。
   不保存可执行 Plugin 代码或 harness 临时缓存路径。
 - `findings.json`：确定性诊断结果；不是 AI 的根因结论。
 - `spans.jsonl`：下载的原始 Jaeger `_source`，不经终端 raw 文本截断。
@@ -127,7 +127,12 @@ fact 转换、Measurement、业务判读和展示意图；Core 为每次 trace �
 通过 `analysis.fact()` 等入口等待事实就绪。analysis 只消费 Trace IR/Facts，依赖读取由 Session
 从本地证据完成，不读取 Plugin config、infra 或外部资源。
 
-每个 Session 只处理一条 trace，`activeTraces` 设为 1，其余加载预算沿用 harness 默认值
+从 Plugin API 32 起，插件通过 `trace.analysis.sessionViewExtractor.extract(trace)` 返回
+`SessionView[]`。一个 Trace 可以关联多个 Agent 会话。用 `evidence` 中的 `source: "trace-node"`
+和节点 ID 关联原始 Node 与 Span。采集时将会话保存到 `analysis.json` 的 `session_views`，
+离线查询复用采集时生成的 Agent 视图。
+
+每个 Trace Harness Session 只处理一条 trace，`activeTraces` 设为 1，其余加载预算沿用 harness 默认值
 （单 trace 64 MiB、缓存 128 MiB）。超出预算时分析投影记录失败，完整 `spans.jsonl` 仍保留在
 Evidence 中；不通过截断 span 生成看似完整的诊断结果。
 
