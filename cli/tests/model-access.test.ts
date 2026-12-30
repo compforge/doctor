@@ -249,6 +249,27 @@ test("Workload Probe 在执行前声明完整 Observation contract", () => {
     .toThrow("Observation");
 });
 
+test("TraceDB references are validated offline and cannot select an OpenSearch store", () => {
+  let resolutions = 0;
+  const store = { id: "events", kind: "tracedb", backend: "apmplus",
+    source: { async resolve() { resolutions++; throw new Error("must stay offline"); } } };
+  const reader = { service: "api", dataSource: store.id, maxTraces: 2, maxSpans: 10 };
+  const validate = (ref: unknown, source: unknown = store) => validatePluginDefinition({
+    id: "test", version: "0.0.1", trace: { analysis: {}, reader: ref },
+    services: { services: [{
+      component: { name: "fixture", repository: { forge: { name: "test" }, path: "fixtures/app" } },
+      name: "api", workloads: [], dataSources: [source, { id: "search", kind: "vdb", backend: "opensearch" }],
+    }] },
+  }, manifest);
+  expect(validate(reader).trace?.reader).toEqual(reader);
+  expect(() => validate({ ...reader, source: {} })).toThrow("trace.reader.dataSource");
+  expect(() => validate({ ...reader, dataSource: "search" })).toThrow("TraceDB data source");
+  expect(() => validate({ ...reader, dataSource: "missing" })).toThrow("api/missing");
+  expect(() => validate(reader, { ...store, source: {} })).toThrow("resolve a TraceDataSource");
+  expect(() => validate({ ...reader, maxSpans: 0 })).toThrow("positive maxSpans");
+  expect(resolutions).toBe(0);
+});
+
 test("Plugin trace source 必须引用 Catalog 中已声明的 Store", () => {
   const base = {
     id: "test",

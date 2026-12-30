@@ -338,6 +338,14 @@ export function createPluginContext(
     clients: {
       get: source => traceStep("plugin.client", { service: options.service.name }, async () => {
         signal.throwIfAborted();
+        if (!("createClient" in source)) {
+          const resolved = await source.resolve(access(signal));
+          signal.throwIfAborted();
+          if (!resolved.clientKey?.trim() || !resolved.id().trim() || !resolved.kind.trim()) {
+            throw new Error("Resolved DataSource requires a nonempty id, kind and clientKey");
+          }
+          return clients.get(resolved);
+        }
         // Acquire dependencies first; finalization then closes consumers before Kubernetes transports.
         const kubernetes = options.environment.kind === "kubernetes" ? await cluster() : undefined;
         const forwarding = kubernetes

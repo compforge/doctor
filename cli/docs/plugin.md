@@ -21,9 +21,17 @@ Service Catalog 可包含组成同一应用的多个 Service，每个 Service �
 `PluginDefinition.skills`，不重复声明 store、log、data、model 等能力。
 例如输入 ID 到规范 `trace_id` 的转换由 Service 的 `trace.resolve` Extension 声明：输入可为业务 ID 或
 trace ID，由 provider 判定类型；一个输入可返回一条或多条 trace resolution，并可携带直接承载 trace 的来源 ID。
-需要按 ID 读取 TraceDB 快照时，Plugin 在 `trace.reader` 声明所属的 `service`、`source`、`maxTraces`、`maxSpans`。
-`source` 是由宿主管理生命周期的 PluginDataSource，客户端通过 `reader.getTrace(request, signal)` 返回 Toolbox TraceSnapshot。
-Plugin 负责凭据和安全字段投影，Core 负责读取上限、去重、归档和 HTML。`trace.reader` 与 OpenSearch 的 `trace.source` 互斥。
+需要按 ID 读取快照时，Service 在 `dataSources` 中声明 `ServiceTraceDataSource`，包含 `id`、`kind: "tracedb"`、
+`backend`、`source.resolve(context)` 及所需的 `access`。Plugin 通过
+`trace.reader: { service: "api", dataSource: "spans", maxTraces: 20, maxSpans: 5000 }` 引用它。
+加载插件时只验证声明。选定 Trace ID 后，Core 用数据源声明的权限调用 resolver，取得 Toolbox 的 `TraceDataSource`。
+Plugin 负责解析后端配置和凭据。例如 TLS 地域和 Span 主题决定读取目标，应纳入数据源身份与客户端复用键。
+凭据留在工厂内，客户端复用键需区分访问范围。工厂只使用已解析的配置和根生命周期，不能持有本次调用的 context。
+发现阶段的 Extension 可用 `context.clients.get(store.source)` 借用同一客户端调用 `reader.listSpans`，
+此时解析配置需要 Extension 自己声明相应权限。Core 按解析后的 `clientKey` 复用 `TraceDBClient`，
+通过 `reader.getTrace(request, signal)` 获取 `TraceSnapshot`。Core 按 Trace ID 去重并限制读取量，
+将快照传给 Trace Harness 的 `TraceDBSource`，保存分析文件并渲染 HTML。
+`trace.reader` 与 OpenSearch 的 `trace.source` 互斥。
 `trace.resolve` 可以使用组合采集传入的 `timeWindow`，返回 `suggestTime`（Unix 秒）和 `incompleteReason`（发现阶段的证据缺口）。
 
 `trace` 消费规范解析结果；`log` 将 trace 作为一种 key，还可通过声明的 `data.id` 关系取得其它 key，
@@ -82,10 +90,10 @@ Plugin archive 使用 tar/tar.gz；所有归档来源统一落到同一安装目
 ```json
 {
   "manifestVersion": 1,
-  "pluginApiVersion": 32,
+  "pluginApiVersion": 33,
   "id": "sample",
   "version": "1.2.0",
-  "requiresDoctor": ">=0.2.15",
+  "requiresDoctor": ">=0.2.16",
   "contentDigest": "sha256:<64-hex>",
   "main": "./plugin.mjs",
   "skills": ["./skills/service-ops", "./skills/trace-ops"]

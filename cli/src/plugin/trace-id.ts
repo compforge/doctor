@@ -114,6 +114,7 @@ export async function resolvePluginTraceIds(
           service: provider,
           signal: opts.commandContext?.signal,
           owner: opts.commandContext,
+          clients: opts.commandContext?.clients,
           endpoint: extension.endpoint,
           capability: extension,
           dependencies,

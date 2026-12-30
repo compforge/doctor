@@ -11,7 +11,7 @@
     "@compforge/harness-common": "0.14.0",
     "@compforge/spec-case": "0.0.8",
     "@compforge/trace-harness": "0.4.1",
-    "@compforge/harness-toolbox": "0.23.0"
+    "@compforge/harness-toolbox": "0.24.0"
   },
   "devDependencies": {
     "@types/bun": "latest",
