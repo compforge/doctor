@@ -14,7 +14,7 @@
         "@compforge/agent-observation": "0.2.0",
         "@compforge/doctor-plugin": "workspace:*",
         "@compforge/harness-common": "0.14.0",
-        "@compforge/harness-toolbox": "0.24.0",
+        "@compforge/harness-toolbox": "0.25.0",
         "@compforge/perf-harness": "0.15.4",
         "@compforge/spec-case": "0.0.8",
         "@compforge/trace-harness": "0.4.1",
@@ -65,7 +65,7 @@
       },
       "dependencies": {
         "@compforge/harness-common": "0.14.0",
-        "@compforge/harness-toolbox": "0.24.0",
+        "@compforge/harness-toolbox": "0.25.0",
         "@compforge/spec-case": "0.0.8",
         "@compforge/trace-harness": "0.4.1",
       },
@@ -150,7 +150,7 @@
 
     "@compforge/harness-common": ["@compforge/harness-common@0.14.0", "", {}, "sha512-TTO7GDEtwy2MK0EcVx5J5gDeEFnm+EDvMUDiZRzKIk7o9pjRpyFt+4QP0hDfMY93zBMS3WPM6yPC5DGVb3SQdQ=="],
 
-    "@compforge/harness-toolbox": ["@compforge/harness-toolbox@0.24.0", "", { "dependencies": { "@aws-sdk/client-s3": "3.1133.0", "@aws-sdk/s3-request-presigner": "3.1133.0", "@compforge/harness-common": "^0.14.0", "@kubernetes/client-node": "1.4.0", "@opensearch-project/opensearch": "3.6.0", "@redis/client": "6.1.0", "@smithy/core": "3.34.1", "@smithy/node-http-handler": "4.12.1", "js-yaml": "4.3.2", "mysql2": "3.23.1", "node-fetch": "2.7.0", "race-signal": "2.0.2", "ufo": "1.6.4", "ws": "8.21.3" } }, "sha512-l3PlDMLSm+WblArKLgei5sWxi5IuF9mcwuLZ2ENdI1Fb9tlJwVVHLv37nqRjGf3Ck57I/sBrCxVfEvGRaUe1/g=="],
+    "@compforge/harness-toolbox": ["@compforge/harness-toolbox@0.25.0", "", { "dependencies": { "@aws-sdk/client-s3": "3.1133.0", "@aws-sdk/s3-request-presigner": "3.1133.0", "@compforge/harness-common": "^0.14.0", "@kubernetes/client-node": "1.4.0", "@opensearch-project/opensearch": "3.6.0", "@redis/client": "6.1.0", "@smithy/core": "3.34.1", "@smithy/node-http-handler": "4.12.1", "js-yaml": "4.3.2", "mysql2": "3.23.1", "node-fetch": "2.7.0", "race-signal": "2.0.2", "ufo": "1.6.4", "ws": "8.21.3" } }, "sha512-nfOs2BG5quPjf3Mod7IgyZ/2V2KGnzTkLPMEGSFgrJVbDMdFczCCXzjaiVWptjk/hCQ42LdPzJY/SyTM0FVJwA=="],
 
     "@compforge/perf-harness": ["@compforge/perf-harness@0.15.4", "", { "dependencies": { "@compforge/harness-common": "^0.10.0", "@compforge/harness-toolbox": "^0.14.11", "@compforge/spec-case": "^0.0.4" } }, "sha512-P5ecI1dxMnap4vkRHoXP5VdZ07YtysbIjrFmMXveq1ks7ozpf83UMVa8oQHTGOSmmsEY+m38oAVRWM6kELiuIw=="],
 
