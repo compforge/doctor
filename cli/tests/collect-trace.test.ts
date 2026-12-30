@@ -1,5 +1,5 @@
 import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
-import type { SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
+import type { SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import { EvidenceDependency, type Detector, type TraceContributions } from "@compforge/trace-harness";
 import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync } from "fflate";
@@ -17,13 +17,9 @@ import {
   resolveTraceHtmlPath,
   traceStoreCandidates,
 } from "../src/collect/trace";
-import {
-  buildIndexExpr,
-  countSpans,
-  downloadSpans,
-} from "../src/collect/trace/opensearch";
+import { buildIndexExpr } from "../src/collect/trace/jaeger-index";
 import { renderTraceEvidence } from "../src/collect/trace/render";
-import { pickOpenSearchService } from "../src/infra/search/opensearch";
+import { pickOpenSearchService } from "../src/datasource/opensearch/k8s";
 
 async function collectTrace(
   options: Parameters<typeof collectTraceEvidence>[0] & { contributions?: TraceContributions },
@@ -118,56 +114,6 @@ describe("pickOpenSearchService", () => {
   });
 });
 
-describe("countSpans / downloadSpans", () => {
-  test("count 使用 traceID term 查询", async () => {
-    const calls: Array<{ index: string; query: Record<string, unknown> }> = [];
-    const search: SearchEngine = {
-      count: async (index, query) => {
-        calls.push({ index, query });
-        return 7;
-      },
-      search: async () => ({}),
-    };
-    const n = await countSpans(search, "jaeger-span-*", "t1");
-    expect(n).toBe(7);
-    expect(calls).toEqual([{ index: "jaeger-span-*", query: { term: { traceID: "t1" } } }]);
-  });
-
-  test("search_after 分页推进直到不满一页", async () => {
-    const hit = (i: number) => ({ _source: { spanID: `s${i}` }, sort: [i, `s${i}`] });
-    const pages = [
-      { hits: { hits: [hit(1), hit(2)] } },
-      { hits: { hits: [hit(3)] } },
-    ];
-    const payloads: any[] = [];
-    let call = 0;
-    const search: SearchEngine = {
-      count: async () => 0,
-      search: async (_index, body) => {
-        payloads.push(body);
-        return pages[call++]!;
-      },
-    };
-    const got: string[] = [];
-    const total = await downloadSpans(search, "idx", "t1", 2, (srcs) => {
-      for (const s of srcs) got.push(String(s.spanID));
-    });
-    expect(total).toBe(3);
-    expect(got).toEqual(["s1", "s2", "s3"]);
-    expect(payloads[0].search_after).toBeUndefined();
-    expect(payloads[1].search_after).toEqual([2, "s2"]); // 上一页末条 sort 值接力
-    expect(payloads[0].sort).toEqual([{ startTimeMillis: { order: "asc" } }, { spanID: { order: "asc" } }]);
-  });
-
-  test("search engine 错误向上抛出", async () => {
-    const search: SearchEngine = {
-      count: async () => { throw new Error("HTTP 403"); },
-      search: async () => ({}),
-    };
-    expect(countSpans(search, "idx", "t1")).rejects.toThrow("HTTP 403");
-  });
-});
-
 describe("stats 与 summary", () => {
   test("按 service 累计 + 时间范围 + error span", () => {
     const stats = newTraceStats();
@@ -243,7 +189,7 @@ describe("collectTrace 记账", () => {
   }
 
   function fakeSearch(routes: {
-    /** _count（countSpans）的返回；undefined 表示 500 */
+    /** _count 返回的总数，undefined 模拟请求失败。 */
     count?: number;
     spans?: unknown[];
   }): SearchEngine {
@@ -289,6 +235,26 @@ describe("collectTrace 记账", () => {
     const byId = new Map(manifestOf(dir).steps.map((s: any) => [s.id, s]));
     expect(byId.get("count")).toMatchObject({ status: "failed" });
     expect(byId.get("download")).toMatchObject({ status: "unavailable" });
+  });
+
+  test("后续页失败时保留已经落盘的 span 和不完整的本地索引", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "doctor-trace-partial-page-"));
+    const span = { traceID: "abc123", spanID: "first", operationName: "entry" };
+    const search: SearchEngine = {
+      count: async () => 2,
+      search: async (_index, body) => {
+        if (body.search_after) throw new Error("second page failed");
+        expect(body.size).toBe(1);
+        return { hits: { hits: [{ _source: span, sort: [1, span.traceID, span.spanID] }] } };
+      },
+    };
+    const code = await collectTrace({ ...traceOpts(dir), pageSize: 1 }, () => {}, search);
+    expect(code).toBe(1);
+    expect(readFileSync(join(dir, "spans.jsonl"), "utf8").trim()).toBe(JSON.stringify(span));
+    const analysis = JSON.parse(readFileSync(join(dir, "analysis.json"), "utf8"));
+    expect(analysis.collection).toEqual({ scope: "trace", complete: false });
+    expect(manifestOf(dir).steps.find((step: { id: string }) => step.id === "download"))
+      .toMatchObject({ status: "failed", reason: "second page failed" });
   });
 
   test("批次共享的 Service Store 连接不由单个 trace 关闭", async () => {

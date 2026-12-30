@@ -1,6 +1,5 @@
-import { describeOpenSearchError, type SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
+import { describeOpenSearchError, type OpenSearchAuth, type SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import type { KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
-import type { OpenSearchAuth } from "../../../infra/search/opensearch";
 import { diagnosticMessage } from "../../../command/diagnostic";
 import { currentCommandClients, currentCommandSignal } from "../../../command/execution-scope";
 import { openOpenSearchAccess, OpenSearchAccessError, type OpenSearchConnectionPlan } from "../../../datasource/opensearch/access";

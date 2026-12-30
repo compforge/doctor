@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createServiceCatalog, type ServiceDefinition } from "@compforge/doctor-plugin";
-import type { OpenSearchReadApi } from "../src/infra/search/opensearch";
+import type { OpenSearchReadApi } from "@compforge/harness-toolbox/search/opensearch";
 import { OPENSEARCH_HEALTH_EXTENSION } from "../src/plugin/builtins";
 import { DataSourceHealthSession } from "../src/datasource/health/session";
 import { createDoctorExtensionRegistry } from "../src/plugin/extension-registry";

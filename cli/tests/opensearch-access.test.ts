@@ -5,14 +5,14 @@ import { KubectlExecutor } from "@compforge/harness-toolbox/kubernetes/executor"
 import { openOpenSearchAccess } from "../src/datasource/opensearch/access";
 import { createPluginContext } from "../src/plugin/context";
 import { logService } from "./log-fixture";
-import { OpenSearchClient } from "@compforge/harness-toolbox/vectordb/opensearch";
+import { OpenSearchClient } from "@compforge/harness-toolbox/search/opensearch";
 import { PodRelayTransport } from "@compforge/harness-toolbox/transport";
 import { podRelayProvider } from "../src/datasource/pod-relay";
 import { KUBERNETES_IDENTITY_ARGS } from "../src/infra/k8s/environment";
 import { inCommandScope } from "../src/command/execution-scope";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
-  confirmOpenSearchConnection, prepareOpenSearchAccess,
+  confirmOpenSearchConnection, prepareOpenSearchAccess, resolveOpenSearchAuth,
 } from "../src/collect/shared/opensearch-access";
 import type { ExecResult, Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 
@@ -29,6 +29,30 @@ function result(command: string[], stdout: string): ExecResult {
 }
 
 describe("OpenSearch connection confirmation", () => {
+  test("flags 优先于环境变量，半套凭据不采用", () => {
+    expect(resolveOpenSearchAuth("u", "p", {
+      DOCTOR_OPENSEARCH_USERNAME: "env-u",
+      DOCTOR_OPENSEARCH_PASSWORD: "env-p",
+    })).toEqual({ username: "u", password: "p" });
+    expect(resolveOpenSearchAuth(undefined, undefined, {
+      DOCTOR_OPENSEARCH_USERNAME: "env-u",
+      DOCTOR_OPENSEARCH_PASSWORD: "env-p",
+    })).toEqual({ username: "env-u", password: "env-p" });
+    expect(resolveOpenSearchAuth("u", undefined, {
+      DOCTOR_OPENSEARCH_PASSWORD: "env-p",
+    })).toEqual({});
+  });
+
+  test("显式 endpoint 优先，裸地址由 Toolbox 探测协议，凭据仅进入连接计划", async () => {
+    const confirmation = await confirmOpenSearchConnection({
+      endpoint: "reader:secret@os.example", configuredEndpoint: "https://other.invalid:9200",
+    }, () => {});
+    expect(confirmation.connection).toEqual({
+      kind: "direct", endpoint: "os.example:9200", username: "reader", password: "secret",
+    });
+    expect(confirmation.evidenceTarget).toEqual({ endpoint: "http://os.example:9200" });
+  });
+
   test("配置 endpoint 的 namespace、端口和 scheme 都是权威事实", async () => {
     const services = JSON.stringify({
       items: [{

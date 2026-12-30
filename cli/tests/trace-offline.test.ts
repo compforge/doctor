@@ -1,7 +1,7 @@
 import { createAgentRunIR } from "@compforge/trace-harness";
 import { SerializeContext } from "../src/command/serialization/context";
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { SearchEngine } from "@compforge/harness-toolbox/vectordb/opensearch";
+import type { SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -212,7 +212,7 @@ for (const format of ["manifest", "html", "bundle", "text", "json"]) test(`CLI o
       "trace", "--from", join(dir, "manifest.json"), "--format", format, "--output", output,
       "--config", join(cwd, "absent-config.yaml"), "--kubeconfig", join(cwd, "absent-kubeconfig"),
       "--namespace", "unused-offline-namespace"],
-    cwd, env: { ...process.env, NO_COLOR: "1" }, stdout: "pipe", stderr: "pipe",
+    cwd, env: { ...process.env, DOCTOR_HOME: cwd, NO_COLOR: "1" }, stdout: "pipe", stderr: "pipe",
   });
   const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   expect({ code, ...(code ? { stderr } : {}) }).toEqual({ code: 0 });

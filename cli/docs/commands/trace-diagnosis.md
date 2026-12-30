@@ -5,8 +5,10 @@
 `doctor trace` 从 SearchEngine 下载 trace 或指定 span 的证据，在 Doctor Host 保存机器可读节点树，
 并支持纯离线下钻和可交互 HTML。在线命令统一接收业务 ID 或 trace ID，由 Plugin `trace.resolve`
 将 ID 解析为规范 trace_id；时间范围由 `trace.range` 解析。Core 冻结目标列表后负责确认、计数、
-分页下载和渲染，`infra/search` 负责 OpenSearch 协议，`collect/shared/opensearch-access` 负责 Trace/VDB 共用的
-连接确认和生命周期，`infra/k8s` 负责 Service 解析和临时网络通道。
+下载和渲染。Toolbox 的 `search/opensearch` 负责地址解析、协议探测和连接，
+`tracedb/jaeger` 负责 Jaeger 的计数、过滤和分页。
+`collect/shared/opensearch-access` 确认 Trace/VDB 的访问目标并记录诊断，`datasource/opensearch`
+负责选择直连或 Kubernetes 通道并管理借用关系。
 
 默认同时交付自包含 HTML 和完整 Bundle。HTML 提供逻辑节点树、火焰图、节点摘要和物理 span 溯源；
 Bundle 同时包含根 `report.html`、完整 `spans.jsonl`、摘要和 Evidence Worksheet，摘要不能替代原始
@@ -47,8 +49,8 @@ Manifest 输出一份 JSON，`bundle_root` 是命令退出后仍保留的临时�
 4. Probe 只按已确认的规范 trace_id 查询 span 总数，不用任意 span tag 猜测业务 ID 关系。
    `--span` 同时限定 traceID 和 spanID，count 与下载使用同一过滤条件；业务 ID 解析出多条不同 trace 时
    报歧义，要求用明确 trace ID 重试，不先下载整条 trace 再过滤。
-5. Core 对 trace 目标施加有界并发；同一 trace 用稳定排序和 `search_after` 顺序下载 `_source`，
-   逐页追加到独立的 `spans.jsonl` 并累计统计。根 manifest 在下载前保存目标、来源、时间窗和截断情况。
+5. Core 对 trace 目标施加有界并发。Toolbox 的 `JaegerReader.spanPages` 按稳定排序和 `search_after` 返回原始 span，
+   Core 逐页追加到独立的 `spans.jsonl` 并累计统计。根 manifest 在下载前保存目标、来源、时间窗和截断情况。
 6. 采集后使用 TypeScript trace-harness 的 `JaegerFileSource` 读取已落盘的 `spans.jsonl`，通过
    TraceSession 为当前 trace 获取 lease、归一化并组装逻辑节点树。异步分析按 Plugin 声明的字段和 fact
    依赖准备本地证据，再执行 transforms / measurers / detectors；渲染前以 `prepareView({ full: true })`

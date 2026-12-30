@@ -13,6 +13,7 @@
     "typecheck": "bunx tsc --noEmit"
   },
   "devDependencies": {
+    "@opensearch-project/opensearch": "3.6.0",
     "@types/bun": "latest",
     "@types/node-fetch": "2.6.13",
     "@types/react": "^19.2.0",
@@ -30,7 +31,7 @@
   "dependencies": {
     "@compforge/doctor-plugin": "workspace:*",
     "@compforge/harness-common": "0.14.0",
-    "@compforge/harness-toolbox": "0.20.1",
+    "@compforge/harness-toolbox": "0.22.0",
     "@compforge/perf-harness": "0.15.4",
     "@compforge/spec-case": "0.0.8",
     "csv-parse": "^6.1.0",
@@ -38,7 +39,6 @@
     "@compforge/ts-stdx": "0.5.0",
     "@kubernetes/client-node": "1.4.0",
     "@modelcontextprotocol/sdk": "1.29.0",
-    "@opensearch-project/opensearch": "3.6.0",
     "@redis/client": "6.1.0",
     "@smithy/core": "3.34.1",
     "@smithy/signature-v4": "5.6.12",

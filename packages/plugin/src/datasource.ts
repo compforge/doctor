@@ -10,7 +10,7 @@ import type { MysqlClient } from "@compforge/harness-toolbox/db/mysql";
 import type { Client, Identity } from "@compforge/harness-common";
 import type { S3Client, S3Target } from "@compforge/harness-toolbox/s3";
 import type { RedisClient, RedisDataSourceTarget, RedisAccessApi } from "@compforge/harness-toolbox/kv/redis";
-import type { OpenSearchReadApi } from "@compforge/harness-toolbox/vectordb/opensearch";
+import type { OpenSearchReadApi } from "@compforge/harness-toolbox/search/opensearch";
 
 export type ServiceDataSourceKind = "db" | "vdb" | "s3" | "redis";
 

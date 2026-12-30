@@ -5,7 +5,7 @@ import type {
 } from "@compforge/doctor-plugin";
 import type { ExecResult, ExecTarget, Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import { loadDeclaredContainerConfig } from "../../../infra/k8s/container-config";
-import { parseOpenSearchEndpoint } from "../../../infra/search/opensearch";
+import { parseOpenSearchEndpoint } from "@compforge/harness-toolbox/search/opensearch";
 
 interface VdbConnectionBase {
   store: string;
