@@ -51,7 +51,7 @@ canonical Case 保存稳定刺激；运行时 subject 保存业务对象身份�
 Case 来源可声明同步的 `previewHttp(case)`，通过与 runner 共享的请求构造函数提供离线 cURL 模板。运行时身份和凭据使用占位符。
 runner 用 `supports(case)` 声明协议兼容性，同一来源可同时服务 Health、Perf、Eval；Facet 只负责分类。
 
-`trace.analysis` 采用 Trace Harness 的纯分析扩展；`trace.source.dataSource` 是首选存储资源引用。
+`trace.analysis` 采用 Trace Harness 的纯分析扩展。快照读取通过 `trace.reader` 引用 Service 的 [TraceDB 数据源](plugin.md)，OpenSearch 采集通过 `trace.source.dataSource` 指定首选 VDB。
 TraceSession 从已经下载的本地证据准备分析依赖，结束后保存机器证据供离线渲染。
 这两项分别属于分析与资源关系，不决定其它 Command 的领域提供方。
 

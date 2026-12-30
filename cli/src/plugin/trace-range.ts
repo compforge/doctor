@@ -36,6 +36,9 @@ export async function resolvePluginTraceRange(
   }
   const context = await openPluginContext(executor, options.kube, {
     service,
+    owner: options.commandContext,
+    clients: options.commandContext.clients,
+    signal: options.commandContext.signal,
     capability: extension,
     dependencies,
   });

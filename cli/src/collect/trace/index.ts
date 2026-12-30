@@ -3,7 +3,7 @@ import { CommandInputError, CommandStatus, aggregateCommandStatus, commandOutcom
 import { useLogger } from "../../terminal/log";
 // Trace run owns ID resolution, acquisition and persisted deterministic analysis.
 // Render consumes that evidence; root Delivery owns the final files and their lifetime.
-import type { PluginDefinition } from "@compforge/doctor-plugin";
+import { findServiceDataSource, type PluginDefinition } from "@compforge/doctor-plugin";
 import type { Executor, KubectlOptions } from "@compforge/harness-toolbox/kubernetes/executor";
 import type { OpenSearchAuth, SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import type { TraceContributions } from "@compforge/trace-harness";
@@ -391,13 +391,18 @@ export async function runCollectTrace(
   let collectSnapshot: ReturnType<typeof traceBatch> | undefined;
   if (reader) {
     const service = plugin!.services.find(reader.service);
-    if (!service) return preparationFailure("TraceDB Service 不存在");
+    const store = findServiceDataSource(plugin!.services, reader.service, reader.dataSource);
+    if (!service || store?.kind !== "tracedb") {
+      return preparationFailure(`TraceDB 数据源不存在：${reader.service}/${reader.dataSource}`);
+    }
     try {
       readerContext = await openPluginContext(runtime.executor, runtime.collect.kubernetes, {
-        service, capability: { access: {} }, owner: commandContext, signal: commandContext.signal,
+        service, capability: { access: store.access ?? {} }, owner: commandContext,
+        clients: commandContext.clients, signal: commandContext.signal,
       });
-      const client = await readerContext.clients.get(reader.source);
-      collectSnapshot = traceBatch(client.reader, reader.maxSpans, commandContext.signal);
+      useLogger("collect").info(`TraceDB 数据源：${service.name}/${store.id}（${store.backend}）`);
+      const client = await readerContext.clients.get(store.source);
+      collectSnapshot = traceBatch(client, reader.maxSpans, commandContext.signal);
     } catch (error) {
       return preparationFailure(error instanceof Error ? error.message : "TraceDB 初始化失败");
     }

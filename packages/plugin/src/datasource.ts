@@ -4,7 +4,8 @@ import { isFileDataSource, type ServiceFileDataSource } from "./file";
 import type { ServiceCatalog } from "./catalog";
 import type { ServiceDefinition } from "./service";
 import type { DatabaseTarget } from "./database";
-import type { PluginDataSource } from "./context";
+import type { TraceDataSource } from "@compforge/harness-toolbox/tracedb";
+import type { PluginClientContext, PluginDataSource } from "./context";
 import type { CapabilityWithAccess } from "./kubernetes";
 import type { MysqlClient } from "@compforge/harness-toolbox/db/mysql";
 import type { Client, Identity } from "@compforge/harness-common";
@@ -12,7 +13,7 @@ import type { S3Client, S3Target } from "@compforge/harness-toolbox/s3";
 import type { RedisClient, RedisDataSourceTarget, RedisAccessApi } from "@compforge/harness-toolbox/kv/redis";
 import type { OpenSearchReadApi } from "@compforge/harness-toolbox/search/opensearch";
 
-export type ServiceDataSourceKind = "db" | "vdb" | "s3" | "redis";
+export type ServiceDataSourceKind = "db" | "vdb" | "s3" | "redis" | "tracedb";
 
 interface ServiceDataSourceBase {
   id: string;
@@ -37,6 +38,19 @@ export type ServiceDatabaseDataSource = ServiceDataSourceBase & {
   backend: "mysql";
   source: PluginDataSource<MysqlClient<ServiceDatabaseTarget>>;
 };
+
+/**
+ * @spec The Service resolves the trace store under its declared access before a client is borrowed.
+ * @rule The resolved source owns its resource and access identity. Keep credentials in the factory.
+ * @link cli/docs/plugin.md
+ */
+export interface ServiceTraceDataSource extends ServiceDataSourceBase {
+  kind: "tracedb";
+  backend: string;
+  source: {
+    resolve(context: PluginClientContext): Promise<TraceDataSource>;
+  };
+}
 
 export interface ServiceVdbTarget {
   backend: string;
@@ -126,6 +140,7 @@ export type ServiceRedisClient = Pick<RedisClient, "initialize" | "dispose" | "t
 
 export type ServiceConnectionDataSource =
   | ServiceDatabaseDataSource
+  | ServiceTraceDataSource
   | ServiceVdbDataSource
   | ServiceS3DataSource
   | ServiceRedisDataSource;

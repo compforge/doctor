@@ -1,5 +1,5 @@
 import { WORKLOAD_INSPECT_KIND, requireWorkloadInspectExtension, INSPECT_PROBE_KIND, requireInspectProbeExtension } from "@compforge/doctor-plugin";
-import { connectionDataSources, isFileDataSource, isLogDataSource, isSecretDataSource } from "@compforge/doctor-plugin";
+import { connectionDataSources, findServiceDataSource, isFileDataSource, isLogDataSource, isSecretDataSource } from "@compforge/doctor-plugin";
 import { vdbTargetProviders } from "../datasource/vdb-extension";
 import { workloadProbeProviders } from "./workload-extensions";
 import {
@@ -176,7 +176,13 @@ function validateService(value: unknown, index: number): ServiceDefinition {
       if (store.description !== undefined) nonEmptyString(store.description, `${service.name}.dataSources.${id}.description`);
       const label = `${service.name}.dataSources.${id}`;
       const resolver = store.source !== undefined;
-      if (resolver) {
+      if (store.kind === "tracedb") {
+        nonEmptyString(store.backend, `${label}.backend`);
+        const source = record(store.source, `${label}.source`);
+        if (typeof source.resolve !== "function" || "createClient" in source) {
+          throw new Error(`${label}.source must resolve a TraceDataSource before client creation`);
+        }
+      } else if (resolver) {
         const source = record(store.source, `${label}.source`);
         nonEmptyString(source.clientKey, `${label}.source.clientKey`);
         if (typeof source.createClient !== "function") throw new Error(`${label}.source.createClient must be a function`);
@@ -295,9 +301,11 @@ export function validatePluginDefinition(value: unknown, manifest: PluginManifes
       const reader = record(trace.reader, "trace.reader");
       const service = nonEmptyString(reader.service, "trace.reader.service");
       if (!catalog.find(service)) throw new Error("trace.reader references unknown Service " + service);
-      const source = record(reader.source, "trace.reader.source");
-      nonEmptyString(source.clientKey, "trace.reader.source.clientKey");
-      if (typeof source.createClient !== "function") throw new Error("trace.reader requires a client factory");
+      if ("source" in reader) throw new Error("Declare the TraceDB source on the Service and reference trace.reader.dataSource");
+      const id = nonEmptyString(reader.dataSource, "trace.reader.dataSource");
+      if (findServiceDataSource(catalog, service, id)?.kind !== "tracedb") {
+        throw new Error(`trace.reader requires a TraceDB data source '${service}/${id}'`);
+      }
       for (const key of ["maxTraces", "maxSpans"]) {
         if (!Number.isSafeInteger(reader[key]) || Number(reader[key]) <= 0) throw new Error("trace.reader requires a positive " + key);
       }
@@ -309,7 +317,7 @@ export function validatePluginDefinition(value: unknown, manifest: PluginManifes
       const storeId = nonEmptyString(target.dataSource, "trace.source.dataSource.dataSource");
       const service = catalog.find(serviceName);
       if (!service) throw new Error(`trace.source.dataSource references unknown Service '${serviceName}'`);
-      if (!connectionDataSources(service).some((store) => store.id === storeId)) {
+      if (findServiceDataSource(catalog, serviceName, storeId)?.kind !== "vdb") {
         throw new Error(
           `trace.source.dataSource references unknown Store '${serviceName}/${storeId}'`,
         );

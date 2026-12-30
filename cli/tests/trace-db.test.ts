@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
-import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
+import { createServiceCatalog, type PluginDefinition, type ServiceTraceDataSource } from "@compforge/doctor-plugin";
 import type { TraceRequest, TraceSnapshot } from "@compforge/harness-toolbox/tracedb";
 import { traceExtension } from "../../packages/plugin/tests/extension-fixture";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { CommandContext, CommandStatus } from "../src/command";
 import { SerializeContext } from "../src/command/serialization/context";
 import { RenderContext } from "../src/report/context";
+import { createCollectCommand } from "../src/collect/composite";
 import { runCollectTrace } from "../src/collect/trace";
 import { traceCommand } from "../src/collect/trace/command";
 import { prepareTraceViews } from "../src/collect/trace/views";
@@ -17,33 +18,49 @@ import { traceLogWindows } from "../src/collect/log/trace-window";
 test("TraceDB shares reads, renders partial native evidence and supports offline span selection", async () => {
   const calls: TraceRequest[] = [];
   const timeWindow = { from: "2026-01-01T00:00:00Z" };
+  const lifecycle: string[] = [];
+  const store: ServiceTraceDataSource = {
+    id: "events", kind: "tracedb", backend: "apmplus",
+    source: { async resolve(context) {
+      expect(context.target.namespace).toBe("test");
+      const key = "fixture-" + context.target.namespace;
+      return {
+        kind: "apmplus", id: () => key, clientKey: key,
+        createClient: () => ({
+          async initialize() { lifecycle.push("open"); },
+          async dispose() { lifecycle.push("close"); },
+          reader: {
+            async listSpans() { return { matches: [], truncated: false }; },
+            async getTrace(request): Promise<TraceSnapshot> {
+              calls.push(request);
+              if (request.traceId === "error") throw new Error("secret vendor request");
+              return { traceId: request.traceId, kind: "apmplus", truncated: false,
+                spans: request.traceId === "empty" ? [] : [
+                  { SpanId: "parent", ParentSpanId: "missing", StartTimeMicrosecond: 123450000, DurationMicroseconds: 15000,
+                    OperationName: "fixture-parent", ServiceName: "gateway", error: false },
+                  { SpanId: "s", ParentSpanId: "parent", StartTimeMicrosecond: 123456000, DurationMicroseconds: 5000,
+                    OperationName: "fixture-operation", ServiceName: "api", error: false },
+                ] };
+            },
+          },
+        }),
+      };
+    } },
+  };
   const plugin: PluginDefinition = {
     id: "test", version: "1", services: createServiceCatalog([{
       component: { name: "fixture", repository: { forge: { name: "test" }, path: "fixtures/app" } },
-      name: "api", workloads: [],
+      name: "api", workloads: [], dataSources: [store],
       extensions: [traceExtension({ endpoint: { host: "test", port: 80 }, access: {},
-        resolve: async (_ctx, input) => {
+        resolve: async (ctx, input) => {
+          const client = await ctx.clients.get(store.source);
+          await client.reader.listSpans({ start: 0, end: 100, limit: 1 });
           expect(input.timeWindow).toEqual(timeWindow);
           return [{ traceId: "shared", resolvedAs: "request", suggestTime: 123 },
             ...input.bizId === "b" ? ["empty", "error", "omitted"].map(traceId => ({ traceId, resolvedAs: "request" })) : []];
         } })],
     }]),
-    trace: { analysis: {}, reader: { service: "api", maxTraces: 3, maxSpans: 100,
-      source: { clientKey: "fixture", createClient: () => ({
-        async initialize() {}, async dispose() {}, reader: {
-          async getTrace(request): Promise<TraceSnapshot> {
-            calls.push(request);
-            if (request.traceId === "error") throw new Error("secret vendor request");
-            return { traceId: request.traceId, kind: "apmplus", truncated: false,
-              spans: request.traceId === "empty" ? [] : [
-                { SpanId: "parent", ParentSpanId: "missing", StartTimeMicrosecond: 123450000, DurationMicroseconds: 15000,
-                  OperationName: "fixture-parent", ServiceName: "gateway", error: false },
-                { SpanId: "s", ParentSpanId: "parent", StartTimeMicrosecond: 123456000, DurationMicroseconds: 5000,
-                  OperationName: "fixture-operation", ServiceName: "api", error: false },
-              ] };
-          },
-        },
-      }) } } },
+    trace: { analysis: {}, reader: { service: "api", dataSource: store.id, maxTraces: 3, maxSpans: 100 } },
   };
   const context = new CommandContext({ kubernetes: { kubeconfig: { source: "test" }, channel: {
     available: true, client: { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 0, timedOut: false, command: [] },
@@ -53,6 +70,7 @@ test("TraceDB shares reads, renders partial native evidence and supports offline
   try {
     const result = await runCollectTrace({ bizIds: ["a", "b"], namespace: "test", lookupWindow: timeWindow,
       pageSize: "100" }, plugin, context);
+    expect(lifecycle).toEqual(["open"]);
     expect(calls.map(call => call.traceId)).toEqual(["shared", "empty", "error"]);
     expect(calls[0]).toEqual({ traceId: "shared", suggestTime: 123, maxSpans: 100 });
     expect(result.status).toBe(CommandStatus.Partial);
@@ -60,6 +78,10 @@ test("TraceDB shares reads, renders partial native evidence and supports offline
     expect(result.output!.items[1]!.reason).not.toContain("secret");
     expect(traceLogWindows(result.output)).toEqual([]);
     const first = result.output!.items[0]!.artifacts[0]!;
+    expect(readFileSync(join(first.path, "spans.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line).TraceId))
+      .toEqual(["shared", "shared"]);
+    expect(JSON.parse(readFileSync(join(first.path, "tree.json"), "utf8"))).toMatchObject({ trace_id: "shared" });
+    expect(JSON.parse(readFileSync(join(first.path, "findings.json"), "utf8"))).toBeDefined();
     expect(readTraceSnapshot(first.path)).toMatchObject({ collection: { complete: false, source: "apmplus",
       coverage: { status: "partial", missingParents: ["missing"] } },
       nodes: [{ node_id: "parent" }, { node_id: "s", parent_node_id: "parent" }],
@@ -82,5 +104,74 @@ test("TraceDB shares reads, renders partial native evidence and supports offline
     const first = context.artifacts.list()[0];
     if (first) rmSync(dirname(first.path), { recursive: true, force: true });
     rmSync(destination, { recursive: true, force: true });
+  }
+  expect(lifecycle).toEqual(["open", "close"]);
+});
+
+test("collect resolves the declared TraceDB ConfigMap and renders a Jaeger snapshot", async () => {
+  const requests: string[] = [];
+  const api = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    requests.push(new URL(request.url).pathname);
+    return Response.json({ kind: "ConfigMap", data: { index: "test-spans" } });
+  } });
+  const directory = mkdtempSync(join(tmpdir(), "doctor-tracedb-"));
+  const kubeconfig = join(directory, "config.json");
+  writeFileSync(kubeconfig, JSON.stringify({ apiVersion: "v1", kind: "Config", "current-context": "test",
+    clusters: [{ name: "test", cluster: { server: api.url.origin } }],
+    contexts: [{ name: "test", context: { cluster: "test", user: "test" } }], users: [{ name: "test", user: {} }] }));
+  const store: ServiceTraceDataSource = {
+    kind: "tracedb", id: "spans", backend: "jaeger",
+    access: { kubernetes: [{ requirement: "required", purpose: "Locate the trace index",
+      rule: { verb: "get", resource: "configmaps", resourceName: "trace-config" } }] },
+    source: { async resolve(context) {
+      const { data } = await context.infra.kubernetes.get<{ data: { index: string } }>({
+        apiVersion: "v1", resource: "configmaps", name: "trace-config",
+      });
+      return { id: () => data.index, clientKey: data.index, kind: "jaeger",
+        createClient: () => ({
+          async initialize() {}, async dispose() {},
+          reader: {
+            async listSpans() { throw new Error("No discovery expected"); },
+            async getTrace({ traceId }) {
+              return { kind: "jaeger", traceId, truncated: false, spans: [
+                { traceID: traceId, spanID: "root", operationName: data.index, startTime: 3000, duration: 500 },
+              ] };
+            },
+          },
+        }),
+      };
+    } },
+  };
+  const plugin: PluginDefinition = {
+    id: "test", version: "1", services: createServiceCatalog([{
+      component: { name: "fixture", repository: { forge: { name: "test" }, path: "fixtures/app" } },
+      name: "api", workloads: [], dataSources: [store],
+      extensions: [traceExtension({ endpoint: { host: "test", port: 80 }, access: {},
+        resolve: async () => [{ traceId: "t", resolvedAs: "request" }] })],
+    }]),
+    trace: { analysis: {}, reader: { service: "api", dataSource: store.id, maxTraces: 1, maxSpans: 10 } },
+  };
+  const context = new CommandContext({ kubernetes: { kubeconfig: { source: "test", kubeconfig }, channel: {
+    available: true, client: { ok: true, exitCode: 0, stdout: "", stderr: "", durationMs: 0, timedOut: false, command: [] },
+  } } }, undefined, { plugin });
+  try {
+    const command = createCollectCommand();
+    const result = await command.run(context, { kinds: ["trace"], namespace: "demo", bizIds: ["request"] });
+    expect(requests).toEqual(["/api/v1/namespaces/demo/configmaps/trace-config"]);
+    expect(result.status).toBe(CommandStatus.Ok);
+    const renderer = new RenderContext(result.artifacts, "test");
+    await renderer.render(command, result);
+    expect(renderer.failures).toHaveLength(0);
+    const trace = result.artifacts.find(item => existsSync(join(item.path, "analysis.json")))!;
+    expect(readTraceSnapshot(trace.path)).toMatchObject({ collection: { complete: true, source: "jaeger" },
+      spans: [{ name: "test-spans" }] });
+    expect(readFileSync(join(trace.path, "trace.html"), "utf8")).toContain("<title>trace t</title>");
+  } finally {
+    await context.disposeClients();
+    api.stop(true);
+    for (const dir of new Set(context.artifacts.list().map(item => dirname(item.path)))) {
+      if (dir.startsWith(join(tmpdir(), "doctor-collect-"))) rmSync(dir, { recursive: true, force: true });
+    }
+    rmSync(directory, { recursive: true, force: true });
   }
 });

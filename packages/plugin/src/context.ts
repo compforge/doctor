@@ -69,7 +69,10 @@ export interface PluginDataSource<C extends Client> extends ClientKey {
 }
 
 export interface PluginClients {
-  get<C extends Client>(source: PluginDataSource<C>): Promise<C>;
+  /** Resolvers run under the caller's access before the root shares a client by its resolved key. */
+  get<C extends Client>(source: PluginDataSource<C> | {
+    resolve(context: PluginClientContext): Promise<DataSource<C>>;
+  }): Promise<C>;
 }
 
 /** Effective command values for this capability call. Dataset rows are request-scoped. */

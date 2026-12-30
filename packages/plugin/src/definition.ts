@@ -1,6 +1,4 @@
-import type { PluginDataSource } from "./context";
-import type { TraceDBReader } from "@compforge/harness-toolbox/tracedb";
-import type { Client, Product } from "@compforge/harness-common";
+import type { Product } from "@compforge/harness-common";
 import type { Knowledge } from "./knowledge";
 import type { TraceContributions } from "@compforge/trace-harness";
 import type { Identity, Query } from "./capability";
@@ -92,7 +90,7 @@ export interface TraceCapability {
   /** An exclusive snapshot reader. The host owns client lifetime and evidence, the Plugin owns credentials. */
   reader?: {
     service: string;
-    source: PluginDataSource<Client & { reader: Pick<TraceDBReader, "getTrace"> }>;
+    dataSource: string;
     maxSpans: number;
     maxTraces: number;
   };

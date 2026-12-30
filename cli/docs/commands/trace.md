@@ -89,7 +89,7 @@ Doctor 保存源文件和展开的 `spans.jsonl`。配置插件时复用其分�
 
 ### TraceDB 快照
 
-插件通过 `trace.reader` 指定读取服务、客户端、`maxTraces` 和 `maxSpans`。Core 按 Trace ID
+插件通过 `trace.reader` 引用 Service 的 [TraceDB 数据源](../plugin.md)，并指定 `maxTraces` 和 `maxSpans`。Core 按 Trace ID
 读取快照，将可用的 `suggestTime` 传给 Reader。同一批次中相同的 Trace ID 只读一次，
 每个输入仍保留自己的来源和报告。该路径忽略 OpenSearch 环境变量，显式传入 OpenSearch 参数会报错。
 查看单个 Span 时，先采集整条 Trace，再用 `--from` 和 `--span` 下钻。

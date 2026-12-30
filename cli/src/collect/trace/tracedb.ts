@@ -1,4 +1,4 @@
-import type { TraceDBReader, TraceSnapshot } from "@compforge/harness-toolbox/tracedb";
+import type { TraceDBClient, TraceSnapshot } from "@compforge/harness-toolbox/tracedb";
 import { ToolboxError } from "@compforge/harness-toolbox/errors";
 import type { TraceContributions, TraceCoverage } from "@compforge/trace-harness";
 import { writeFileSync } from "node:fs";
@@ -10,7 +10,7 @@ import { EvidenceBundle } from "../evidence";
 import { exportTraceSnapshot, TRACE_FILES } from "./snapshot";
 
 /** Share only the bounded observation. Each request retains its own attribution and evidence. */
-export function traceBatch(reader: Pick<TraceDBReader, "getTrace">, maxSpans: number, signal: AbortSignal) {
+export function traceBatch(client: TraceDBClient, maxSpans: number, signal: AbortSignal) {
   const reads = new Map<string, Promise<TraceSnapshot>>();
   return async (trace: ResolvedPluginTraceId, dir: string, contributions: TraceContributions) => {
     const bundle = new EvidenceBundle(dir);
@@ -25,7 +25,7 @@ export function traceBatch(reader: Pick<TraceDBReader, "getTrace">, maxSpans: nu
       signal.throwIfAborted();
       let read = reads.get(traceId);
       if (!read) {
-        read = reader.getTrace({ traceId, maxSpans, suggestTime }, signal);
+        read = client.reader.getTrace({ traceId, maxSpans, suggestTime }, signal);
         reads.set(traceId, read);
       }
       const snapshot = await read;
