@@ -1,4 +1,6 @@
-import type { AgentRunIR, AnalysisContext, Findings, Measurements, NodeInit, NormSpan, Source, TraceContributions, TraceHarness, TraceView, View, ViewRequest } from "@compforge/trace-harness";
+import type { SessionView } from "@compforge/agent-observation";
+import type { AnalysisContext, Findings, Measurements, NodeInit, NormSpan, Source,
+  TraceContributions, TraceCoverage, TraceHarness, TraceView, View, ViewRequest } from "@compforge/trace-harness";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -10,7 +12,7 @@ export interface TraceCollection {
   complete: boolean;
   span_id?: string;
   source?: import("@compforge/harness-toolbox/tracedb").TraceSnapshot["kind"];
-  coverage?: import("@compforge/trace-ingest").TraceCoverage;
+  coverage?: TraceCoverage;
 }
 
 type SavedSpan = Pick<NormSpan, "span_id" | "parent_span_id" | "name" | "start_ms" | "dur_ms" | "service"
@@ -18,14 +20,14 @@ type SavedSpan = Pick<NormSpan, "span_id" | "parent_span_id" | "name" | "start_m
 
 /** Frozen projection, not executable Plugin code. Node identity survives Plugin upgrades and offline delivery. */
 export interface TraceSnapshot {
-  schema_version: 2;
+  schema_version: 3;
   kind: "doctor.trace";
   trace_id: string;
   collection: TraceCollection;
   nodes: NodeInit[];
   spans: SavedSpan[];
   measurements: Pick<Measurements, "specs" | "sources" | "nodes" | "trace">;
-  agent_runs?: AgentRunIR;
+  session_views?: SessionView[];
   views: { default: TraceView; agent?: TraceView };
 }
 
@@ -57,10 +59,11 @@ export async function exportTraceSnapshot(dir: string, traceId: string, collecti
     const trace = analysis.trace;
     const visible = harness.visibleMeasurements(trace, analysis.measurements);
     // Prepare only report-selected anchors; explicit offline node queries prepare other anchors on demand.
-    harness.prepare(analysis, { agentRuns: true, callBreakdowns: Object.keys(visible.nodes).filter(id =>
+    harness.prepare(analysis, { sessionViews: true, callBreakdowns: Object.keys(visible.nodes).filter(id =>
       visible.nodes[id]?.some(m => m.kind === "calls_until_node_end")) });
+    const sessionViews = analysis.sessionViews?.length ? analysis.sessionViews : undefined;
     const snapshot: TraceSnapshot = {
-      schema_version: 2, kind: "doctor.trace", trace_id: traceId, collection,
+      schema_version: 3, kind: "doctor.trace", trace_id: traceId, collection,
       nodes: trace.nodes,
       // Raw records remain in spans.jsonl. Normalized values preserve Plugin normalization for offline views.
       spans: [...trace.spans.values()].map(span => ({
@@ -70,10 +73,10 @@ export async function exportTraceSnapshot(dir: string, traceId: string, collecti
         loaded_fields: span.loaded_fields, field_errors: span.field_errors,
       })),
       measurements: analysis.measurements,
-      agent_runs: analysis.agentRuns,
+      session_views: sessionViews,
       views: {
         default: harness.buildView(analysis, { scope: "trace" }) as TraceView,
-        ...(analysis.agentRuns ? { agent: harness.buildView(analysis, { scope: "trace", view: "agent" }) as TraceView } : {}),
+        ...(sessionViews ? { agent: harness.buildView(analysis, { scope: "trace", view: "agent" }) as TraceView } : {}),
       },
     };
     writeTraceJson(dir, TRACE_FILES.analysis, snapshot);
@@ -92,11 +95,12 @@ export async function exportTraceSnapshot(dir: string, traceId: string, collecti
 
 export function readTraceSnapshot(dir: string): TraceSnapshot {
   const snapshot = JSON.parse(readFileSync(join(dir, TRACE_FILES.analysis), "utf8")) as TraceSnapshot;
-  if (snapshot.kind !== "doctor.trace" || snapshot.schema_version !== 2 || !snapshot.trace_id
+  if (snapshot.kind !== "doctor.trace" || snapshot.schema_version !== 3 || !snapshot.trace_id
+    || (snapshot.session_views !== undefined && !Array.isArray(snapshot.session_views))
     || !snapshot.views?.default || !snapshot.measurements?.nodes || !Array.isArray(snapshot.measurements?.trace)
     || !Array.isArray(snapshot.nodes) || !Array.isArray(snapshot.spans) || !snapshot.collection
     || !["trace", "span"].includes(snapshot.collection.scope) || typeof snapshot.collection.complete !== "boolean") {
-    throw new Error("不支持的 trace 证据版本或结构；需要 schema_version=2 的 analysis.json，可用 --trace-file 重新导入原始 spans");
+    throw new Error("不支持的 trace 证据版本或结构；需要 schema_version=3 的 analysis.json，可用 --trace-file 重新导入原始 spans");
   }
   return snapshot;
 }
@@ -115,7 +119,7 @@ async function snapshotAnalysis(dir: string, snapshot: TraceSnapshot): Promise<A
   const trace = new TraceContext(snapshot.trace_id, new Map(spans), snapshot.nodes.map(node => new Node(node)), new Map());
   const m = snapshot.measurements;
   const analysis = new AnalysisContext(trace, new Measurements(m.specs, m.sources, m.nodes, m.trace), findings);
-  analysis.agentRuns = snapshot.agent_runs;
+  analysis.sessionViews = snapshot.session_views;
   return analysis;
 }
 

@@ -1,4 +1,4 @@
-import { createAgentRunIR } from "@compforge/trace-harness";
+import { fixtureSessionViews } from "./trace-session-fixture";
 import { SerializeContext } from "../src/command/serialization/context";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
@@ -23,7 +23,7 @@ function rawSpan(id: string, parent?: string) {
     tags: [{ key: "payload", value: `input/output:${id}` }] };
 }
 
-async function fixture(options: { span?: string; partial?: boolean; grouped?: boolean; extracted?: () => void; hiddenMeasurements?: boolean } = {}) {
+async function fixture(options: { span?: string; partial?: boolean; grouped?: boolean; extract?: typeof fixtureSessionViews; hiddenMeasurements?: boolean } = {}) {
   const dir = root();
   const spans = options.span ? [rawSpan(options.span)] : [rawSpan("root"), rawSpan("child", "root"), rawSpan("another-root")];
   const queries: unknown[] = [];
@@ -40,13 +40,7 @@ async function fixture(options: { span?: string; partial?: boolean; grouped?: bo
     index: "jaeger-span-*", auth: {}, endpoint: "https://unused.test:9200", pageSize: 100, outputDir: dir,
     contributions: {
       measurementFilter: options.hiddenMeasurements ? () => false : undefined,
-      agentRunExtractor: options.extracted ? { extract: trace => {
-        options.extracted!();
-        return createAgentRunIR(trace.trace_id, [{ id: "run-1", name: "fixture-agent", start_ms: 1000,
-          duration_ms: 20, source_node_ids: ["root"], items: [{ kind: "agent-turn", id: "turn-1", name: "turn",
-            start_ms: 1000, duration_ms: 20, items: [{ kind: "tool-call", id: "tool-1",
-              name: "fixture-tool", start_ms: 1000, duration_ms: 20, source_node_ids: ["child"] }] }] }]);
-      } } : undefined,
+      sessionViewExtractor: options.extract ? { extract: trace => options.extract!(trace.trace_id) } : undefined,
       specs: [{ kind: "fixture", structure_fields: ["payload"], matches: span => !options.grouped || span.name !== "child",
       claims: (_primary, candidates) => new Set(candidates.map(span => span.span_id)),
       value: (primary, satellites) => [primary, ...satellites].map(span => span.attr("payload")).join(" ") }] },
@@ -277,12 +271,19 @@ test("incomplete or span-only evidence does not invent prefix timing", async () 
 
 test("Agent view reuses acquisition-time extraction in HTML and text", async () => {
   let extractions = 0;
-  const { dir } = await fixture({ extracted: () => { extractions++; } });
+  const { dir } = await fixture({ extract: traceId => {
+    extractions++;
+    return fixtureSessionViews(traceId);
+  } });
   expect(extractions).toBe(1);
+  expect(readTraceSnapshot(dir).session_views).toEqual(fixtureSessionViews("t1"));
   const { result } = await offline(dir, { view: "agent" });
   const path = result.artifacts[0]!.path;
   expect(json(path, "view.json")).toMatchObject({ scope: "trace", view: "agent", status: "available" });
   expect(readFileSync(join(path, "view.txt"), "utf8")).toContain("fixture-tool");
+  expect(json(path, "view.json").rows.items).toContainEqual(expect.objectContaining({
+    kind: "tool_call", name: "fixture-tool", source_node_ids: ["child"], span_ids: ["child"],
+  }));
   expect(json(path, "view.json").rows.items.some((row: {name: string}) => row.name === "another-root")).toBeFalse();
   const defaultResult = (await offline(dir)).result;
   const render = new RenderContext(defaultResult.artifacts, "offline");
@@ -303,10 +304,13 @@ test("Agent view reuses acquisition-time extraction in HTML and text", async () 
   expect(extractions).toBe(1);
 });
 
-test("Agent projection without an extractor is explicitly unavailable", async () => {
-  const { dir } = await fixture();
-  const { result } = await offline(dir, { view: "agent" });
-  expect(json(result.artifacts[0]!.path, "view.json")).toMatchObject({ view: "agent", status: "not_available" });
+test("Agent projection is unavailable without extracted sessions", async () => {
+  for (const extract of [undefined, () => []]) {
+    const { dir } = await fixture({ extract });
+    expect(readTraceSnapshot(dir).views.agent).toBeUndefined();
+    const { result } = await offline(dir, { view: "agent" });
+    expect(json(result.artifacts[0]!.path, "view.json")).toMatchObject({ view: "agent", status: "not_available" });
+  }
 });
 
 test("text delivery writes view to stdout with acquisition completeness", async () => {

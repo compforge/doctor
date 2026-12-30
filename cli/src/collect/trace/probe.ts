@@ -132,7 +132,7 @@ export async function probeTrace(
   const stats = newTraceStats();
   try {
     // @spec Persist each page before requesting another so a later failure preserves the evidence.
-    // @link cli/docs/commands/trace-diagnosis.md
+    // @link cli/docs/commands/trace.md
     for await (const sources of reader.spanPages({ ...selection, pageSize }, signal)) {
       appendFileSync(spansPath, `${sources.map((source) => JSON.stringify(source)).join("\n")}\n`, "utf-8");
       accumulateStats(stats, sources);

@@ -1,7 +1,6 @@
 import type { TraceDBReader, TraceSnapshot } from "@compforge/harness-toolbox/tracedb";
 import { ToolboxError } from "@compforge/harness-toolbox/errors";
-import type { TraceContributions } from "@compforge/trace-harness";
-import type { TraceCoverage } from "@compforge/trace-ingest";
+import type { TraceContributions, TraceCoverage } from "@compforge/trace-harness";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DOCTOR_CLI_VERSION } from "../../app/version";
@@ -34,8 +33,7 @@ export function traceBatch(reader: Pick<TraceDBReader, "getTrace">, maxSpans: nu
       if (snapshot.traceId !== traceId || snapshot.spans.length > maxSpans) {
         throw new ToolboxError("Invalid trace response", { kind: "invalid_response" });
       }
-      // The ingest release implements the same Source contract. Keep the analysis API pinned for AgentRun plugins.
-      const { TraceDBSource } = await import("@compforge/trace-ingest");
+      const { TraceDBSource } = await import("@compforge/trace-harness");
       const source = new TraceDBSource(snapshot);
       kind = snapshot.kind;
       coverage = source.coverage;

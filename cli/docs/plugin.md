@@ -82,10 +82,10 @@ Plugin archive 使用 tar/tar.gz；所有归档来源统一落到同一安装目
 ```json
 {
   "manifestVersion": 1,
-  "pluginApiVersion": 18,
+  "pluginApiVersion": 32,
   "id": "sample",
   "version": "1.2.0",
-  "requiresDoctor": ">=0.1.0",
+  "requiresDoctor": ">=0.2.15",
   "contentDigest": "sha256:<64-hex>",
   "main": "./plugin.mjs",
   "skills": ["./skills/service-ops", "./skills/trace-ops"]
