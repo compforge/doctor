@@ -7,8 +7,9 @@ export function normalizeInspectSources(value: unknown, service: string): Servic
   return value.map((item, index) => {
     const label = `${service} inspect sources[${index}]`;
     if (!item || typeof item !== "object" || typeof item.source !== "string" || !item.source.trim()) throw new Error(`${label} requires source`);
-    if (!["collected", "not_found", "failed", "not_collected"].includes(item.status)) throw new Error(`${label} has invalid status`);
-    if (["failed", "not_collected"].includes(item.status) && (typeof item.reason !== "string" || !item.reason.trim())) throw new Error(`${label} requires reason`);
+    if (!["collected", "not_found", "partial", "failed", "unavailable", "unnecessary"].includes(item.status)) throw new Error(`${label} has invalid status`);
+    const needsReason = item.status !== "collected" && item.status !== "not_found";
+    if (needsReason && (typeof item.reason !== "string" || !item.reason.trim())) throw new Error(`${label} requires reason`);
     if (item.subject !== undefined && (!item.subject || typeof item.subject.kind !== "string" || !item.subject.kind.trim() || typeof item.subject.value !== "string" || !item.subject.value.trim())) throw new Error(`${label} has invalid subject`);
     if (item.errorKind !== undefined && (typeof item.errorKind !== "string" || !item.errorKind.trim())) throw new Error(`${label} has invalid errorKind`);
     if (item.errorCode !== undefined && typeof item.errorCode !== "string" && (typeof item.errorCode !== "number" || !Number.isFinite(item.errorCode))) throw new Error(`${label} has invalid errorCode`);
@@ -17,7 +18,7 @@ export function normalizeInspectSources(value: unknown, service: string): Servic
       ...(item.observedAt !== undefined ? { observedAt: item.observedAt } : {}),
       source: item.source, status: item.status,
       ...(item.subject ? { subject: { kind: item.subject.kind, value: item.subject.value } } : {}),
-      ...(["failed", "not_collected"].includes(item.status) ? { reason: item.reason } : {}),
+      ...(needsReason ? { reason: item.reason } : {}),
       ...(item.status === "failed" && item.errorKind !== undefined ? { errorKind: item.errorKind } : {}),
       ...(item.status === "failed" && item.errorCode !== undefined ? { errorCode: item.errorCode } : {}),
     } as ServiceInspectSource;

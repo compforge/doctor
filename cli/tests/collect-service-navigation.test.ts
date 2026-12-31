@@ -54,7 +54,7 @@ test("delivered Service pages address source records, gaps, shared traces and pi
       ] });
     } else if (kind === "trace") {
       save("collection.json", { target: { trace_id: "trace-a", input_id: "request-a" }, files: { tree: "tree.json", spans: "spans.jsonl" } });
-      save("tree.json", { trace_id: "trace-a", collection: { complete: true }, nodes: [
+      save("tree.json", { trace_id: "trace-a", collection: { scope: "trace", coverage: { status: "complete" } }, nodes: [
         { service: "api-span", primary_span_id: "span-api" }, { service: "worker", primary_span_id: "span-worker" },
         { service: "undeclared", primary_span_id: "external-span" },
       ] });

@@ -776,11 +776,11 @@ export async function collectNetwork(
   }
 
   for (const gap of topology.missing) {
-    bundle.addStep({
+    bundle.record({
       id: `coverage-${gap.pod ?? gap.service ?? "unknown"}`,
       title: `网络抓包覆盖 ${gap.pod ?? gap.service ?? "unknown"}`,
       risk: "observe",
-      status: gap.required ? "unavailable" : "skipped",
+      status: gap.required ? "unavailable" : "unnecessary",
       reason: gap.reason,
     });
   }

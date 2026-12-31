@@ -6,7 +6,7 @@ import { DOCTOR_CLI_VERSION } from "../../app/version";
 import { commandOutcome, type CommandResult, type CommandStatus, type CommandContext } from "../../command";
 
 import { useLogger } from "../../terminal/log";
-import { EvidenceBundle, type OutcomeDecl } from "../evidence";
+import { EvidenceBundle, type EvidenceSpec } from "../evidence";
 import { recordFailureBundle } from "../output/failure-bundle";
 import { escapeHtml, type HtmlReportOptions } from "../output/html";
 import { resolveStoreOutputPath, type StoreConfig, type StoreOutputFormat } from "./config";
@@ -33,13 +33,13 @@ export function createStoreBundle(
   kind: string,
   output: string | undefined,
   format: StoreOutputFormat,
-  outcomes: readonly OutcomeDecl[],
+  specs: readonly EvidenceSpec[],
   commandContext: CommandContext,
 ): StoreBundle {
   const bundleName = `doctor-store-${kind}-${timestamp(new Date())}`;
   const staging = join(mkdtempSync(join(tmpdir(), `doctor-store-${kind}-`)), bundleName);
   const state = {
-    bundle: new EvidenceBundle(staging, outcomes),
+    bundle: new EvidenceBundle(staging, specs),
     bundleName,
     staging,
     outputPath: resolveStoreOutputPath(output, bundleName, format),

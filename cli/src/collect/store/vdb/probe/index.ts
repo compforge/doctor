@@ -12,7 +12,7 @@ export function makeVdbProbes(): Array<Probe<VdbObservation, VdbInspectionFacts,
     async run(ctx) {
       if (!ctx.search) return [];
       const result = await new DataSourceHealthSession().probe(ctx.search, ctx.command.signal);
-      for (const probe of result.probes) ctx.bundle.fill(probe.id, { status: probe.status, reason: probe.reason,
+      for (const probe of result.probes) ctx.bundle.record(probe.id, { status: probe.status === "ok" ? "collected" : probe.status, reason: probe.reason,
         ...(probe.raw === undefined ? {} : { output: JSON.stringify(probe.raw, null, 2), ext: "json" }) });
       return result.observations;
     },

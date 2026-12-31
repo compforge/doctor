@@ -45,7 +45,7 @@ async function fixture(options: { span?: string; partial?: boolean; grouped?: bo
       claims: (_primary, candidates) => new Set(candidates.map(span => span.span_id)),
       value: (primary, satellites) => [primary, ...satellites].map(span => span.attr("payload")).join(" ") }] },
   }, () => {}, search);
-  expect(code).toBe(options.partial ? 1 : 0);
+  expect(code).toBe(options.partial ? CommandStatus.Partial : CommandStatus.Ok);
   const destination = root();
   const artifact = { id: "trace", command: "trace", path: dir };
   await SerializeContext.create(destination, traceCommand, { status: options.partial ? CommandStatus.Partial : CommandStatus.Ok,
@@ -72,7 +72,7 @@ test("online span uses trace AND span filters for count and download, and declar
   const { dir, queries } = await fixture({ span: "s1" });
   expect(queries).toEqual(Array(2).fill({ bool: { filter: [{ term: { traceID: "t1" } }, { term: { spanID: "s1" } }] } }));
   expect(json(dir, "collection.json").target).toMatchObject({ input_id: "message-1", trace_id: "t1", span_id: "s1", scope: "span" });
-  expect(readTraceSnapshot(dir).collection).toEqual({ scope: "span", span_id: "s1", complete: true });
+  expect(readTraceSnapshot(dir).collection).toMatchObject({ scope: "span", span_id: "s1", coverage: { status: "complete" } });
   expect(json(dir, "findings.json")).toEqual({});
   const tree = json(dir, "tree.json");
   expect(tree.nodes.flatMap((node: { span_ids: string[] }) => node.span_ids)).toEqual(["s1"]);
@@ -140,7 +140,7 @@ test("offline retains incomplete acquisition and truncation reasons instead of u
   const { result } = await offline(join(dir, "manifest.json"), { span: "child" });
   expect(result.status).toBe(CommandStatus.Partial);
   expect(json(result.artifacts[0]!.path, "collection.json").steps).toEqual(source.steps);
-  expect(json(result.artifacts[0]!.path, "selection.json").collection.complete).toBeFalse();
+  expect(json(result.artifacts[0]!.path, "selection.json").collection.coverage.status).toBe("partial");
   expect(json(result.artifacts[0]!.path, "findings.json")).toEqual({});
 });
 
@@ -218,7 +218,7 @@ for (const format of ["manifest", "html", "bundle", "text", "json"]) test(`CLI o
     expect(result.files.tree).toBeDefined();
   } else if (format === "text") {
     expect(readFileSync(output, "utf8")).toContain("trace=t1 trace view=default");
-    expect(readFileSync(output, "utf8")).toContain("scope=trace · complete=true");
+    expect(readFileSync(output, "utf8")).toContain("scope=trace · coverage=complete");
   } else if (format === "json") {
     const exported = JSON.parse(readFileSync(output, "utf8"));
     expect(existsSync(exported.manifest)).toBeTrue();
@@ -321,7 +321,7 @@ test("text delivery writes view to stdout with acquisition completeness", async 
   try { expect(await finalizeResult(context, traceCommand, result, { format: "text" })).toBe(0); }
   finally { write.mockRestore(); }
   expect(stdout).toContain("node view=timeline");
-  expect(stdout).toContain("complete=true");
+  expect(stdout).toContain("coverage=complete");
   expect(stdout).toContain("Timeline:");
   expect(stdout).not.toContain("[delivery]");
 });

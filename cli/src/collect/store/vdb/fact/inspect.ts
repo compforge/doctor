@@ -51,7 +51,7 @@ export function makeVdbConfigurationInspect(
       });
       if (!confirmed.connection) {
         const reason = confirmed.reason ?? "Service 当前未提供有效 VDB 配置，VDB Store 未启用";
-        ctx.bundle.fill("runtime-config", { status: "unavailable", reason });
+        ctx.bundle.record("runtime-config", { status: "unavailable", reason });
         return {
           execution,
           configuration: unavailableFact("store.vdb.configuration", "vdb-configuration", reason),
@@ -72,8 +72,8 @@ export function makeVdbConfigurationInspect(
           ? connection.username && connection.password ? "configured" : "anonymous-or-incomplete"
           : undefined,
       };
-      ctx.bundle.fill("runtime-config", {
-        status: "ok",
+      ctx.bundle.record("runtime-config", {
+        status: "collected",
         output: `${JSON.stringify(sanitized, null, 2)}\n`,
         ext: "json",
       });
@@ -94,7 +94,7 @@ export function makeVdbAccessInspect(
     run: async (ctx, facts) => {
       if (facts.configuration?.status !== "collected") {
         const reason = facts.configuration?.reason ?? "VDB 配置未确认";
-        ctx.bundle.fill("access-preparation", { status: "unavailable", reason });
+        ctx.bundle.record("access-preparation", { status: "unavailable", reason });
         return { access: unavailableFact("store.vdb.access", "vdb-access", reason) };
       }
       if (ctx.connection?.type !== "opensearch") {
@@ -102,14 +102,14 @@ export function makeVdbAccessInspect(
           ? ctx.connection.backend
           : facts.configuration.backend;
         const reason = `暂不支持 VDB backend '${backend}'；当前探针仅实现 opensearch`;
-        ctx.bundle.fill("access-preparation", { status: "unavailable", reason });
+        ctx.bundle.record("access-preparation", { status: "unavailable", reason });
         return { access: unavailableFact("store.vdb.access", "vdb-access", reason) };
       }
       ctx.openSearchConnection = ctx.connection;
       if (config.capability.source && ctx.search) {
         ctx.channel = "plugin";
         const access = { backend: "opensearch" as const, channel: "plugin", endpoint: ctx.connection.endpoint };
-        ctx.bundle.fill("access-preparation", { status: "ok", output: JSON.stringify(access), ext: "json" });
+        ctx.bundle.record("access-preparation", { status: "collected", output: JSON.stringify(access), ext: "json" });
         return { access: collectedFact("store.vdb.access", "vdb-access", access) };
       }
       const confirmation = await confirmOpenSearchConnection({
@@ -120,7 +120,7 @@ export function makeVdbAccessInspect(
       }, ctx.log);
       for (const step of confirmation.steps) ctx.bundle.addStep(step);
       if (confirmation.failure) {
-        ctx.bundle.fill("access-preparation", {
+        ctx.bundle.record("access-preparation", {
           status: "failed",
           reason: confirmation.failure.reason,
         });
@@ -143,7 +143,7 @@ export function makeVdbAccessInspect(
       for (const step of preparation.steps) ctx.bundle.addStep(step);
       if (preparation.failure || !preparation.search || !preparation.channel) {
         const reason = preparation.failure?.reason ?? "OpenSearch 访问通道不完整";
-        ctx.bundle.fill("access-preparation", { status: "failed", reason });
+        ctx.bundle.record("access-preparation", { status: "failed", reason });
         return { access: failedFact("store.vdb.access", "vdb-access", reason) };
       }
       ctx.search = preparation.search;
@@ -157,8 +157,8 @@ export function makeVdbAccessInspect(
         endpoint: preparation.baseUrl,
         service,
       };
-      ctx.bundle.fill("access-preparation", {
-        status: "ok",
+      ctx.bundle.record("access-preparation", {
+        status: "collected",
         output: `${JSON.stringify(access, null, 2)}\n`,
         ext: "json",
       });

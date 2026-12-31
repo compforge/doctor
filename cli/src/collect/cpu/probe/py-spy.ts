@@ -81,7 +81,7 @@ export function makePySpyProbe(
               "目标容器当前负载较高，确认是否继续采集 py-spy 线程栈",
             );
             if (!auth.approved) {
-              ctx.bundle.fill("py-spy-dump", { status: "unavailable", reason: auth.reason });
+              ctx.bundle.record("py-spy-dump", { status: "unavailable", reason: auth.reason });
               ctx.notes.push(`py-spy: ${auth.reason}`);
               return [];
             }

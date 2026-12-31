@@ -23,6 +23,14 @@ interface SummarySection extends ReportHeading {
 export function buildHtmlReport(manifest: CollectionRecord, options: HtmlReportOptions): string {
   const title = options.title ?? "doctor diagnosis report";
   const sections = options.sections ?? [];
+  const items = manifest.items ?? [];
+  const evidenceRows = items.map(item => `<tr>
+    <td><code>${escapeHtml(item.id)}</code></td>
+    <td>${escapeHtml(item.title)}</td>
+    <td><span class="status status-${statusClass(item.status)}">${escapeHtml(item.status)}</span></td>
+    <td>${escapeHtml(["errorKind" in item && item.errorKind, "errorCode" in item && item.errorCode,
+      "reason" in item && item.reason].filter(value => value !== undefined && value !== false).join(" · "))}</td>
+  </tr>`).join("");
   const steps = manifest.steps ?? [];
   const stepRows = steps.map((step) => `
     <tr>
@@ -78,6 +86,8 @@ export function buildHtmlReport(manifest: CollectionRecord, options: HtmlReportO
       ${renderedSections}
       ${renderedInspectionFacts}
       <section id="collection-steps">
+        ${items.length ? `<h2>证据采集结果</h2>
+        <div class="table-scroll"><table><thead><tr><th>证据</th><th>名称</th><th>状态</th><th>原因</th></tr></thead><tbody>${evidenceRows}</tbody></table></div>` : ""}
         <h2>采集步骤</h2>
         <details class="collection-steps-view"><summary><span>查看采集步骤</span><span class="table-summary-meta">${steps.length} 条</span></summary><div class="table-scroll"><table><thead><tr><th>step</th><th>title</th><th>status</th><th>duration</th><th>reason</th></tr></thead><tbody>${stepRows}</tbody></table></div></details>
       </section>
@@ -196,7 +206,7 @@ function renderOverlay(options: HtmlReportOptions): string {
 }
 
 function statusClass(status: string): string {
-  if (status === "ok" || status === "collected") return "ok";
+  if (status === "ok" || status === "collected" || status === "not_found") return "ok";
   if (status === "failed") return "failed";
   if (status === "unnecessary") return "unnecessary";
   return "other";

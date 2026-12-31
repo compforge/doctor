@@ -24,7 +24,7 @@ import {
 import { useLogger } from "../../terminal/log";
 import { runCollect } from "../engine";
 import { EvidenceBundle } from "../evidence";
-import { collectCommandOutcome, collectEvidenceOutcome, type CollectEvidenceStatus } from "../outcome";
+import { aggregateEvidence } from "../outcome";
 import { recordFailureBundle } from "../output/failure-bundle";
 import {
   detectInspectEvidenceGaps,
@@ -146,12 +146,12 @@ export async function runCollectInspect(
       output: JSON.stringify({ bizId: opts.bizId, provider, workloads: result.workloads }), ext: "json",
     };
     // An empty association answers this request. A selected target still needs to be read.
-    if (services.includes(result.service) && !result.workloads.length && !plugin.services.find(result.service)?.workloads.length) bundle.addResult(step);
+    if (services.includes(result.service) && !result.workloads.length && !plugin.services.find(result.service)?.workloads.length) bundle.record({ ...step, status: "collected" });
     else bundle.addStep(step);
   }
   for (const [index, { timing, ...failure }] of (requestWorkloads?.gaps ?? []).entries()) {
     const provider = timing ? `${timing.service}/${timing.provider}` : undefined;
-    bundle.addResult({
+    bundle.record({
       id: `request-workloads-${provider ?? index + 1}`,
       title: provider ? `${provider} 请求 Workload 定位` : "请求 Workload 定位",
       service: timing?.service, startedAt: timing?.startedAt, observedAt: timing?.observedAt, durationMs: timing?.durationMs,
@@ -162,9 +162,7 @@ export async function runCollectInspect(
   let facts: Readonly<Partial<InspectFacts>> | undefined;
   let diagnosis: InspectDiagnosis | undefined;
   let diagnosisFailure: string | undefined;
-  const outcome = () => collectEvidenceOutcome(bundle.getSteps().flatMap(step => step.evidence ?? []));
-  const writeCollection = (evidence?: CollectEvidenceStatus) => bundle.writeCollection({
-    evidence,
+  const writeCollection = () => bundle.writeCollection({
     doctorVersion: DOCTOR_CLI_VERSION,
     target: {
       namespace: config.namespace,
@@ -194,7 +192,7 @@ export async function runCollectInspect(
   const fail = (reason: string): CommandResult<void> => {
     bundle.settle(reason);
     bundle.writeSummary(`# Service Inspect 失败\n\n${reason}\n`);
-    writeCollection(outcome().evidence);
+    writeCollection();
     recordFailureBundle({
       bundleDir: staging,
       collectCode: 1,
@@ -310,7 +308,7 @@ export async function runCollectInspect(
       planProbes: (collectedFacts) => {
         if (scope.env) {
           const { missing } = containerEnvironmentTargets(collectedFacts);
-          if (missing.length) bundle.addResult({ id: "inspect-environment-targets", title: "无法读取的 Pod Env",
+          if (missing.length) bundle.record({ id: "inspect-environment-targets", title: "无法读取的 Pod Env",
             risk: "observe", status: "unavailable", reason: missing.join("；") });
         }
         probesPlanned = true;
@@ -318,8 +316,8 @@ export async function runCollectInspect(
           collectedFacts,
           config,
           plugin.services,
-        ).map(probe => ({ ...probe, onCancelled: (_ctx: InspectCommandContext, started: boolean) => bundle.addResult({
-          id: probe.id, title: probe.id, risk: "observe", status: started ? "unavailable" : "skipped", reasonCode: "cancelled", reason: "采集已取消",
+        ).map(probe => ({ ...probe, onCancelled: (_ctx: InspectCommandContext, started: boolean) => bundle.record({
+          id: probe.id, title: probe.id, risk: "observe", status: "unavailable", stepStatus: started ? "failed" : "skipped", reasonCode: "cancelled", reason: "采集已取消",
         }) }));
       },
       log,
@@ -334,16 +332,16 @@ export async function runCollectInspect(
     diagnosisFailure = error instanceof Error ? error.message : String(error);
   }
   if (commandContext.signal.aborted) {
-    if (!probesPlanned) bundle.addResult({ id: "inspect-cancelled", title: "未完成的 Inspect 采集", risk: "observe", status: "skipped",
+    if (!probesPlanned) bundle.record({ id: "inspect-cancelled", title: "未完成的 Inspect 采集", risk: "observe", status: "unavailable",
       reasonCode: "cancelled", reason: "采集已取消" });
-    writeCollection(outcome().evidence);
+    writeCollection();
     if (diagnosis) writeFileSync(join(staging, "diagnosis.json"), `${JSON.stringify(diagnosis, null, 2)}\n`, "utf8");
     bundle.writeSummary("# Service Inspect 已取消");
     return commandOutcome(130);
   }
   if (diagnosisFailure || !diagnosis) {
     const reason = diagnosisFailure ?? "配置诊断未形成结果";
-    bundle.addResult({ id: "inspect-failure", title: "Service Inspect", risk: "observe", status: "failed", reason });
+    bundle.record({ id: "inspect-failure", title: "Service Inspect", risk: "observe", status: "failed", reason });
     return fail(reason);
   }
 
@@ -352,13 +350,13 @@ export async function runCollectInspect(
       search: searchInspectFields(diagnosis.evidence, config.field, config.search),
     } };
   }
-  const collected = outcome();
+  const status = aggregateEvidence(bundle.getItems());
   bundle.writeSummary(buildInspectSummary(diagnosis, config.namespace));
-  writeCollection(collected.evidence);
+  writeCollection();
   writeFileSync(join(staging, "diagnosis.json"), `${JSON.stringify(diagnosis, null, 2)}\n`, "utf8");
-  if (collected.exitCode !== 0) {
+  if (status === CommandStatus.Failed) {
     const reason = gapMessages(diagnosis.findings).join("；") || "未取得完整配置证据";
-    recordFailureBundle({ bundleDir: staging, collectCode: collected.exitCode, reason });
+    recordFailureBundle({ bundleDir: staging, collectCode: 1, reason });
   }
-  return collectCommandOutcome(collected);
+  return { status, output: undefined, artifacts: [] };
 }

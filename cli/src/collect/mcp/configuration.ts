@@ -95,11 +95,11 @@ export async function resolveMcpConfiguration(
     projection = mcpConfigurationOutput((await invokeExtension(extension, pluginContext, { timeoutMs })).data);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    bundle.fill("mcp-config", { status: "failed", reason });
+    bundle.record("mcp-config", { status: "failed", reason });
     throw error;
   }
-  bundle.fill("mcp-config", {
-    status: "ok",
+  bundle.record("mcp-config", {
+    status: "collected",
     durationMs: Date.now() - configStartedAt,
     output: `source_kind=${projection.sourceKind}\nservers=${projection.servers.length}\n`,
   });
@@ -132,7 +132,7 @@ export async function resolveMcpConfiguration(
     id: "gateway-pods",
     title: `定位 ${gatewayService} Pods`,
     risk: "observe",
-    status: pods.ok && gatewayPods.length ? "ok" : "unavailable",
+    status: pods.ok ? "ok" : "failed",
     reason: pods.ok
       ? gatewayPods.length ? undefined : "没有运行中的 gateway Pod"
       : pods.stderr.trim().split("\n")[0],
@@ -169,14 +169,14 @@ export async function resolveMcpConfiguration(
     if (toolsResult.ok) {
       runtimeTools = toolsResult.names;
       const toolsFile = writeArtifact("mcp-tools-list.json", `${JSON.stringify(toolsResult.response, null, 2)}\n`);
-      bundle.fill("mcp-tools", {
-        status: "ok",
+      bundle.record("mcp-tools", {
+        status: "collected",
         output: `完整 JSON-RPC response: ${toolsFile}\nruntime_tools=${runtimeTools.length}\n`,
       });
     } else {
       runtimeToolsError = toolsResult.reason;
       const transcriptFile = writeArtifact("mcp-transcript.jsonl", toolsResult.transcript);
-      bundle.fill("mcp-tools", {
+      bundle.record("mcp-tools", {
         status: "failed",
         reason: toolsResult.reason,
         output: `完整 SSE transcript: ${transcriptFile}\n`,
@@ -185,7 +185,7 @@ export async function resolveMcpConfiguration(
       client = undefined;
     }
   } else {
-    bundle.fill("mcp-tools", {
+    bundle.record("mcp-tools", {
       status: "unavailable",
       reason: runtimeToolsError ?? "gateway port-forward 失败",
     });
@@ -201,13 +201,13 @@ export async function resolveMcpConfiguration(
     const httpPlan = tool.buildHttpRequest?.(args);
     let httpCurl: string | undefined;
     if (!httpPlan) {
-      bundle.fill("http-curl", {
+      bundle.record("http-curl", {
         status: "unavailable",
         reason: "Plugin 未提供该 tool 的直接 HTTP 映射",
       });
     } else if (httpPlan.unsupported.length) {
       writeArtifact("http-request.json", `${JSON.stringify(httpPlan, null, 2)}\n`);
-      bundle.fill("http-curl", {
+      bundle.record("http-curl", {
         status: "unavailable",
         reason: `HTTP 映射包含 doctor 暂不支持的规则：${httpPlan.unsupported.join("; ")}`,
       });
@@ -215,7 +215,7 @@ export async function resolveMcpConfiguration(
       writeArtifact("http-request.json", `${JSON.stringify(httpPlan, null, 2)}\n`);
       httpCurl = renderHttpPlanAsCurl(httpPlan);
       const curlFile = writeArtifact("http-request.curl", httpCurl);
-      bundle.fill("http-curl", { status: "ok", output: `可复制执行的 cURL: ${curlFile}\n` });
+      bundle.record("http-curl", { status: "collected", output: `可复制执行的 cURL: ${curlFile}\n` });
     }
 
     return {

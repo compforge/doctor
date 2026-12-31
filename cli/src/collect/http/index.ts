@@ -1,4 +1,4 @@
-import { commandOutcome, type CommandResult } from "../../command";
+import { CommandStatus, commandOutcome, type CommandResult } from "../../command";
 import type { EvidenceGapFinding } from "../evidence-gaps";
 import { writeOutput } from "../../terminal/output";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -15,8 +15,8 @@ import {
 
 import { useLogger } from "../../terminal/log";
 import { runCollect } from "../engine";
-import { EvidenceBundle, type OutcomeDecl } from "../evidence";
-import { collectCommandOutcome, evaluateCollectOutcome } from "../outcome";
+import { EvidenceBundle, type EvidenceSpec } from "../evidence";
+import { aggregateEvidence } from "../outcome";
 import { resolveArchivePath, resolveDefaultReportPaths } from "../output/archive";
 import { recordFailureBundle } from "../output/failure-bundle";
 import type { SendHttp } from "../shared/http/capture";
@@ -301,16 +301,15 @@ export async function runCollectHttp(
   const attempts = Array.from({ length: repeat }, (_, index) => index + 1).flatMap(
     (round) => scenario.requests.flatMap((group) => group.entrypoints.map((request) => ({ request, round }))),
   );
-  const outcomes: OutcomeDecl[] = [
+  const specs: EvidenceSpec[] = [
     { id: "http-endpoint-connectivity", title: "HTTP endpoint DNS/TCP 连通性", risk: "observe" },
     ...attempts.map(({ request, round }) => ({
       id: httpAttemptId(request, round),
       title: `${request.requestId}/${request.entrypointId} 第 ${round} 轮 HTTP response`,
       risk: "overhead" as const,
     })),
-    { id: "http-findings", title: "HTTP Detector Findings", risk: "observe" },
   ];
-  const bundle = new EvidenceBundle(staging, outcomes);
+  const bundle = new EvidenceBundle(staging, specs);
   const ctx: HttpCommandContext = {
     command: commandContext,
     config: { intervalMs: intervalSeconds * 1000 },
@@ -337,8 +336,8 @@ export async function runCollectHttp(
       inspects: [makeHttpEndpointInspect(scenario, inspectTimeoutSeconds * 1000)],
       checkpointFacts: (collectedFacts) => {
         facts = collectedFacts;
-        bundle.fill("http-endpoint-connectivity", {
-          status: collectedFacts.endpoints.status === "collected" ? "ok" : "unavailable",
+        bundle.record("http-endpoint-connectivity", {
+          status: collectedFacts.endpoints.status === "collected" ? "collected" : "unavailable",
           reason: collectedFacts.endpoints.status === "collected" ? undefined : collectedFacts.endpoints.reason,
           output: `${JSON.stringify(collectedFacts.endpoints, null, 2)}\n`,
           ext: "json",
@@ -356,8 +355,8 @@ export async function runCollectHttp(
       engineDiagnosis.evidence,
       engineDiagnosis.findings,
     );
-    bundle.fill("http-findings", {
-      status: "ok",
+    bundle.addStep({
+      id: "http-findings", title: "HTTP Detector Findings", risk: "observe", status: "ok",
       output: `${JSON.stringify({ findings: diagnosis.findings }, null, 2)}\n`,
       ext: "json",
     });
@@ -419,14 +418,7 @@ export async function runCollectHttp(
     staging,
   ));
 
-  const evidenceOutcome = evaluateCollectOutcome(
-    attempts.map(({ request, round }) => diagnosis.observations.some(
-      (observation) => observation.requestId === request.requestId
-        && observation.entrypointId === request.entrypointId
-        && observation.round === round
-        && observation.response.captureComplete,
-    ) ? "ok" : "unavailable"),
-  );
+  const status = aggregateEvidence(bundle.getItems().filter(item => item.id !== "http-endpoint-connectivity"));
 
   const generated = writeHttpArtifact(
     staging,
@@ -437,13 +429,13 @@ export async function runCollectHttp(
     recordFailureBundle({ bundleDir: staging, collectCode: 1, reason: "HTTP 诊断产物生成失败" });
     return commandOutcome(1);
   }
-  if (evidenceOutcome.exitCode !== 0) {
-    recordFailureBundle({ bundleDir: staging, collectCode: evidenceOutcome.exitCode, reason: "HTTP 证据不完整" });
+  if (status === CommandStatus.Failed) {
+    recordFailureBundle({ bundleDir: staging, collectCode: 1, reason: "HTTP 证据不完整" });
     useLogger("http").error("证据不完整");
   } else if (hasFindings) {
     useLogger("http").warn("发现异常");
   } else {
     useLogger("http").success("诊断完成");
   }
-  return collectCommandOutcome(evidenceOutcome);
+  return { status, output: undefined, artifacts: [] };
 }

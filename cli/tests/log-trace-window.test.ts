@@ -19,8 +19,8 @@ import { mockPodGet, logService, podDiscoveryExecutor, logPlugin } from "./log-f
 function snapshot(traceId: string, startMs: number, complete = true) {
   const path = mkdtempSync(join(tmpdir(), "doctor-log-window-"));
   writeFileSync(join(path, "analysis.json"), JSON.stringify({
-    kind: "doctor.trace", schema_version: 3, trace_id: traceId,
-    collection: { scope: "trace", complete }, nodes: [],
+    kind: "doctor.trace", schema_version: 4, trace_id: traceId,
+    collection: { scope: "trace", coverage: { status: complete ? "complete" : "partial" } }, nodes: [],
     spans: [{ start_ms: startMs, dur_ms: 1000 }, { start_ms: startMs + 500, dur_ms: 2000 }],
     measurements: { nodes: {}, trace: [] }, views: { default: {} },
   }));
@@ -77,13 +77,13 @@ test("partial, single-span, empty and invalid timestamps never narrow the defaul
   try {
     expect(traceLogWindows(output)).toEqual([]);
     for (const overrides of [
-      { collection: { scope: "span", complete: true } },
+      { collection: { scope: "span", coverage: { status: "complete" } } },
       { spans: [] },
       { spans: [{ start_ms: null, dur_ms: 1 }] },
       { spans: [{ start_ms: start, dur_ms: -1 }] },
     ]) {
-      writeFileSync(join(artifact.path, "analysis.json"), JSON.stringify({ kind: "doctor.trace", schema_version: 3, trace_id: "trace-a",
-        collection: { scope: "trace", complete: true }, spans: [{ start_ms: start, dur_ms: 1 }],
+      writeFileSync(join(artifact.path, "analysis.json"), JSON.stringify({ kind: "doctor.trace", schema_version: 4, trace_id: "trace-a",
+        collection: { scope: "trace", coverage: { status: "complete" } }, spans: [{ start_ms: start, dur_ms: 1 }],
         nodes: [], measurements: { nodes: {}, trace: [] }, views: { default: {} }, ...overrides }));
       expect(traceLogWindows(output)).toEqual([]);
     }

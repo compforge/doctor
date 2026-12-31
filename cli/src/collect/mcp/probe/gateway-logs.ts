@@ -18,7 +18,7 @@ export const gatewayLogsProbe: Probe<McpObservation, McpFacts, McpDiagnosisConfi
     ? { runnable: true }
     : probeUnavailable("没有运行中的 MCP Service Pod"),
   onUnavailable: (ctx, reason) => {
-    ctx.bundle.fill("gateway-logs", { status: "unavailable", reason });
+    ctx.bundle.record("gateway-logs", { status: "unavailable", reason });
   },
   async run(ctx, facts) {
     useLogger("mcp").info("收集本次窗口 MCP Service 日志…");
@@ -32,8 +32,8 @@ export const gatewayLogsProbe: Probe<McpObservation, McpFacts, McpDiagnosisConfi
     const logsFile = ctx.writeArtifact("mcp-service-logs.txt", logs.output);
     const matchedLines = logs.output.split(/\r?\n/)
       .filter((line) => line && !line.startsWith("---") && !line.startsWith("(")).length;
-    ctx.bundle.fill("gateway-logs", {
-      status: logs.ok ? "ok" : "failed",
+    ctx.bundle.record("gateway-logs", {
+      status: logs.ok ? "collected" : "failed",
       reason: logs.reason,
       command: logs.command,
       durationMs: logs.durationMs,

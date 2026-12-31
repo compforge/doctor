@@ -17,7 +17,7 @@ export const httpCallProbe: Probe<McpObservation, McpFacts, McpDiagnosisConfig, 
     ? { runnable: true }
     : probeUnavailable("Plugin 未提供该 tool 的直接 HTTP 映射"),
   onUnavailable: (ctx, reason) => {
-    ctx.bundle.fill("http-response", { status: "unavailable", reason });
+    ctx.bundle.record("http-response", { status: "unavailable", reason });
   },
   async run(ctx, facts, config) {
     const plan = facts.configuration.httpPlan;
@@ -30,13 +30,13 @@ export const httpCallProbe: Probe<McpObservation, McpFacts, McpDiagnosisConfig, 
       ["这是第二次真实下游 API 调用，可能重复写入或修改业务数据", "curl 与 Go http.Client 共享 Pod 网络/CA 文件，但实现并非完全相同"],
     );
     if (!approved) {
-      ctx.bundle.fill("http-response", { status: "unavailable", reason: "未批准直接 HTTP 调用" });
+      ctx.bundle.record("http-response", { status: "unavailable", reason: "未批准直接 HTTP 调用" });
       return [];
     }
 
     ctx.requiredEvidence.add("http-response");
     if (plan.unsupported.length) {
-      ctx.bundle.fill("http-response", {
+      ctx.bundle.record("http-response", {
         status: "unavailable",
         reason: `HTTP 映射包含 doctor 暂不支持的规则：${plan.unsupported.join("; ")}`,
         output: "完整 request plan: http-request.json\n",
@@ -45,7 +45,7 @@ export const httpCallProbe: Probe<McpObservation, McpFacts, McpDiagnosisConfig, 
     }
     const pod = facts.configuration.gatewayPods[0];
     if (!pod) {
-      ctx.bundle.fill("http-response", { status: "unavailable", reason: "没有可 exec 的 MCP Service Pod" });
+      ctx.bundle.record("http-response", { status: "unavailable", reason: "没有可 exec 的 MCP Service Pod" });
       return [];
     }
 
@@ -61,8 +61,8 @@ export const httpCallProbe: Probe<McpObservation, McpFacts, McpDiagnosisConfig, 
       ? undefined
       : capture.stderr.trim().split("\n")[0]
         || (capture.statusCode ? `HTTP ${capture.statusCode}` : `exit=${capture.exitCode}`);
-    ctx.bundle.fill("http-response", {
-      status: ok ? "ok" : "failed",
+    ctx.bundle.record("http-response", {
+      status: ok ? "collected" : "failed",
       reason,
       command: capture.command,
       exitCode: capture.exitCode,

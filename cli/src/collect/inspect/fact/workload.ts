@@ -65,7 +65,7 @@ export function workloadInspects(config: InspectConfig, catalog: ServiceCatalog,
         const id = ["workload-inspect", service.name, extension.workload, extension.id].join("-");
         const title = [service.name, extension.workload, extension.id].join("/");
         if (runtime?.status !== "collected" || !runtime.pods.length) {
-          ctx.bundle.addResult({ id, title, service: service.name, risk: "observe", status: "unavailable",
+          ctx.bundle.record({ id, title, service: service.name, risk: "observe", status: "unavailable",
             reason: runtime && runtime.status !== "collected" ? runtime.reason : "No workload instance" });
           continue;
         }
@@ -82,14 +82,14 @@ export function workloadInspects(config: InspectConfig, catalog: ServiceCatalog,
               const batch = validateWorkloadFacts(service.name, extension.provides, result.data);
               publish(service.name, extension.id, batch, instance);
               ctx.log("[inspect] " + step.title + ": " + batch.length + " facts");
-              ctx.bundle.addResult({ ...step, status: "ok" });
+              ctx.bundle.record({ ...step, status: "collected" });
             } finally {
               try { await managed.dispose(); }
               catch (error) { recordExecutionFailure(error, { phase: "cleanup", target: step.id, startedAt }); }
             }
           } catch (error) {
             recordExecutionFailure(error, { phase: "workload-inspect", target: step.id, startedAt });
-            ctx.bundle.addResult({ ...step, status: "unavailable", ...acquisitionFailure(error) });
+            ctx.bundle.record({ ...step, status: "failed", ...acquisitionFailure(error) });
           }
         }
       }

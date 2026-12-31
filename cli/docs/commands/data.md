@@ -45,7 +45,7 @@ Tenant 使用共享的 `data.page` 协议查询指定租户的数据；类型注
 及输入输出契约定义在 `packages/plugin`，业务解析与查询实现归 Service。
 
 data.id 的 input 是 Query 列表，output 是逐 Identity 的 collected / failed outcome。成功 result 的
-`resolution` 表达对象解析，`sources` 区分成功取得、确认不存在、查询失败与未采集；`missingEvidence`
+`resolution` 表达对象解析，`sources` 保存各来源的证据状态；`missingEvidence`
 补充证据缺口，`truncated` 表达容量截断。命令状态使用 Query 执行结果和来源获取状态，已解析 ID 的部分采集仍返回 partial。
 `facts` 承载可独立消费的稳定信息：
 
@@ -218,10 +218,9 @@ Client / Repository，按数据源能力合并或逐条查询，并隔离各 Que
 
 ### Inspect 来源采集结果
 
-Inspect 的 `sources` 保存来源读取结果，与业务 Facts 分开：`collected` 表示取得结果，
-`not_found` 表示精确查询确认对象不存在，`failed` 表示查询失败，`not_collected` 表示没有执行读取。
-失败可携带 toolbox 的 `errorKind` / `errorCode`；数据库空列表仍是成功查询，不转换为异常。
-Core 保留这些结果、限制容量并投影给 Detector；确认不存在不降低采集覆盖率，失败和未采集才形成证据缺口。
+Inspect 的 `sources` 使用统一的[证据采集结果](collect.md#证据采集结果)。
+精确查询确认对象不存在时记录 `not_found`，空列表仍记为 `collected`。
+`partial`、`failed` 和 `unavailable` 会形成证据缺口，`unnecessary` 不影响覆盖率。
 来源结果与 Facts 共用 Query 的条目数和字节预算。失败 Query 也可以携带已取得的来源结果。
 
 Service Detector 根据生命周期等业务 Facts 判断不存在是否符合预期，通过 `factPath` 引用来源结果和判断所依赖的生命周期记录。Core 不从资源名称或错误文案推断业务故障。

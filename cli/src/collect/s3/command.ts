@@ -123,14 +123,16 @@ const s3ServiceCommand = defineCommand<S3Input, void, PreparedS3>({
       } else result = await executeS3(provider.client, request, context.signal);
       if (!result.complete) {
         status = result.entries.length || result.bytes ? CommandStatus.Partial : result.failure || result.stoppedReason === "time-limit" ? CommandStatus.Failed : CommandStatus.Partial;
-        reason = result.failure?.message ?? result.stoppedReason ?? Object.values(result.inspection?.errors ?? {}).join("；");
+        reason = result.failure?.message || result.stoppedReason || Object.values(result.inspection?.errors ?? {}).join("；") || "S3 采集未完成";
       }
       const { bytes, ...observation } = result;
       if (bytes) writeFileSync(join(directory, "content.bin"), bytes, { mode: 0o600 });
       const path = join(directory, "result.json");
       writeFileSync(path, JSON.stringify({ ...observation, bytesRead: bytes?.byteLength, contentFile: bytes ? "content.bin" : undefined }, null, 2), { mode: 0o600 });
       // Evidence moves raw files; use its recorded path in the public diagnosis index.
-      resultFile = bundle.addStep({ id: request.action, title: `S3 ${request.action}`, risk: request.action === "inspect" ? "disrupt" : "observe", status, reason, rawFilePath: path, ext: "json" }).raw_file;
+      resultFile = bundle.addStep({ id: request.action, title: `S3 ${request.action}`, risk: request.action === "inspect" ? "disrupt" : "observe", status: status === CommandStatus.Failed ? "failed" : "ok", reason, rawFilePath: path, ext: "json" }).raw_file;
+      bundle.record({ id: request.action, title: `S3 ${request.action}`,
+        status: status === CommandStatus.Ok ? "collected" : status === CommandStatus.Partial ? "partial" : "failed", reason });
       if (context.signal.aborted) {
         status = CommandStatus.Cancelled;
         reason = "操作已取消";

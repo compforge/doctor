@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { RequestWorkloadsExtension } from "@compforge/doctor-plugin";
 import { CommandContext, CommandStatus } from "../src/command";
 import { runCollectInspect } from "../src/collect/inspect";
-import type { StepRecord } from "../src/collect/evidence";
+import { aggregateEvidence } from "../src/collect/outcome";
+import type { EvidenceItem, StepRecord } from "../src/collect/evidence";
 import { logPlugin, podDiscoveryExecutor } from "./log-fixture";
 import { workloadProbeProviders } from "../src/plugin/workload-extensions";
 class HealthValue {
@@ -94,27 +95,27 @@ test.each(["empty", "unreadable", "image-denied", "broken", "mixed", "cancelled"
       },
     });
     const bundle = context.artifacts.list()[0]!.path;
-    const { steps, evidence }: { steps: StepRecord[]; evidence: string } = JSON.parse(readFileSync(join(bundle, "collection.json"), "utf8"));
+    const { steps, items }: { steps: StepRecord[]; items: EvidenceItem[] } = JSON.parse(readFileSync(join(bundle, "collection.json"), "utf8"));
     const probe = steps.find(step => step.id === "plugin-workload-app-main-health");
     if (bizId === "cancelled-pods") {
       expect(outcome.status).toBe(CommandStatus.Cancelled);
-      expect(evidence).toBe("partial");
+      expect(aggregateEvidence(items)).toBe(CommandStatus.Partial);
       expect(steps.filter(step => step.id.startsWith("plugin-workload-app-main-health-")).map(step => [step.status, step.reason_code]))
-        .toEqual([["ok", undefined], ["unavailable", "cancelled"], ["skipped", "cancelled"]]);
+        .toEqual([["ok", undefined], ["failed", "cancelled"], ["skipped", "cancelled"]]);
       const diagnosis = JSON.parse(readFileSync(join(bundle, "diagnosis.json"), "utf8"));
       expect(diagnosis.evidence.observations.map((item: { id: string }) => item.id)).toContain("plugin-workload-app-main-health-pod-a");
       return;
     }
     if (bizId === "cancelled") {
       expect(outcome.status).toBe(CommandStatus.Cancelled);
-      expect(evidence).toBe("partial");
+      expect(aggregateEvidence(items)).toBe(CommandStatus.Partial);
       expect(steps.find(step => step.id === "plugin-inspect-app-next")).toMatchObject({
-        status: "skipped", evidence: "missing", reason_code: "cancelled",
+        status: "skipped", reason_code: "cancelled",
       });
       return;
     }
     if (bizId === "broken") {
-      expect(evidence).toBe("missing");
+      expect(aggregateEvidence(items)).toBe(CommandStatus.Failed);
       expect(outcome).toMatchObject({ status: CommandStatus.Failed, reason: expect.stringContaining("association lookup failed") });
       expect(steps).toEqual([expect.objectContaining({ status: "failed", reason_code: "timeout", reason: expect.stringContaining("association lookup failed") })]);
       expect(reads).toEqual([]);
@@ -131,7 +132,7 @@ test.each(["empty", "unreadable", "image-denied", "broken", "mixed", "cancelled"
     }
     if (bizId === "image-denied") {
       expect(outcome.status).toBe(CommandStatus.Failed);
-      expect(evidence).toBe("missing");
+      expect(aggregateEvidence(items)).toBe(CommandStatus.Failed);
       return;
     }
     expect(steps.find(step => step.id === "plugin-inspect-app-service-health")?.status).toBe("ok");
@@ -141,14 +142,14 @@ test.each(["empty", "unreadable", "image-denied", "broken", "mixed", "cancelled"
       bizId, provider: "app/targets", workloads: bizId === "unreadable" ? [{ name: "main", service: "app" }] : [],
     });
     if (bizId !== "unreadable") {
-      expect(evidence).toBe(bizId === "mixed" ? "partial" : "complete");
+      expect(aggregateEvidence(items)).toBe(bizId === "mixed" ? CommandStatus.Partial : CommandStatus.Ok);
       expect(outcome.status).toBe(bizId === "mixed" ? CommandStatus.Partial : CommandStatus.Ok);
       if (bizId === "mixed") expect(steps.some(step => step.status === "failed" && step.reason?.includes("secondary lookup failed"))).toBe(true);
       expect(probe).toBeUndefined();
       expect(reads.some(args => args[1] === "pods")).toBe(false);
     } else {
       expect(outcome.status).toBe(CommandStatus.Partial);
-      expect(probe?.status).toBe("unavailable");
+      expect(items.find(item => item.id === probe?.id)?.status).toBe("unavailable");
       expect(probe?.reason).toContain("Forbidden");
     }
   } finally {

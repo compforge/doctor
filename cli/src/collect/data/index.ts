@@ -13,9 +13,9 @@ import { CommandStatus, aggregateCommandStatus, type CommandResult } from "../..
 import { useLogger } from "../../terminal/log";
 import { runCollectBatch } from "../engine";
 import { EvidenceBundle } from "../evidence";
-import { collectCommandOutcome, evaluateCollectOutcome } from "../outcome";
+import { aggregateEvidence } from "../outcome";
 import { recordFailureBundle } from "../output/failure-bundle";
-import { dataOutcomes, prepareDataInspection } from "./inspection";
+import { dataEvidenceSpecs, prepareDataInspection } from "./inspection";
 import type { PreparedDataCommand } from "./context";
 import { projectDataResults, detectDataEvidenceGaps, buildDataEvidence, makeDataDetectors } from "./detector";
 import type {
@@ -48,17 +48,17 @@ export async function runCollectData(
   const services = selections.map(item => item.service);
   const log = (line: string) => useLogger().info(`${line}`);
   log(`[collect] namespace: ${config.namespace}（${config.namespaceSource}）`);
-  const outcomes = dataOutcomes(dataCommand.providers);
+  const specs = dataEvidenceSpecs(dataCommand.providers);
   const stagingRoot = mkdtempSync(join(tmpdir(), "doctor-data-"));
   const staging = join(stagingRoot, config.reportName);
   const summary = commandContext.artifacts.add({ command: commandName, path: staging });
-  const bundle = new EvidenceBundle(staging, outcomes);
+  const bundle = new EvidenceBundle(staging, specs);
   const startedAt = new Date().toISOString();
   // Each item has its own evidence directory from the outset, including singleton input.
   const targets = config.ids.map((bizId, index) => {
     const path = join(stagingRoot, `${config.reportName}-biz-${index + 1}`);
     return { bizId, artifact: commandContext.artifacts.add({ command: commandName, path }),
-      bundle: new EvidenceBundle(path, outcomes), config: { ...config, ids: [bizId] } };
+      bundle: new EvidenceBundle(path), config: { ...config, ids: [bizId] } };
   });
   let facts: DataFacts = { services: {}, capabilityResults: [] };
   let diagnoses: PromiseSettledResult<{ facts: Readonly<DataFacts>; diagnosis: DataDiagnosis }>[];
@@ -103,14 +103,24 @@ export async function runCollectData(
     const projected = result.status === "fulfilled" ? result.value.facts : projectDataFacts(facts, target.bizId);
     let reason = result.status === "rejected" ? String(result.reason instanceof Error ? result.reason.message : result.reason) : undefined;
     let status = commandContext.signal.aborted ? CommandStatus.Cancelled : CommandStatus.Failed;
+    for (const item of projected.capabilityResults) {
+      const { id, service, identity } = item;
+      const title = `${service} · ${identity.kind}=${identity.value}`;
+      const sources = item.status === "collected" ? item.result.sources : item.sources;
+      if (item.status !== "collected") {
+        target.bundle.record({ id, service, title, status: item.status, reason: item.reason });
+      } else if (item.result.truncated) {
+        target.bundle.record({ id, service, title, status: "partial", reason: item.result.truncated.reason });
+      } else {
+        target.bundle.record({ id, service, title, status: "collected" });
+      }
+      sources?.forEach((source, index) => target.bundle.record({
+        ...source, service, id: `${id}/source/${index}`, title: source.source,
+      }));
+    }
     if (diagnosis && !commandContext.signal.aborted) {
-      // Query execution is independent of identity resolution and Detector judgements.
-      const outcome = evaluateCollectOutcome(projected.capabilityResults.flatMap(item => item.status !== "collected" ? [item.status] : [
-        item.result.truncated ? "partial" : "ok",
-        ...(item.result.sources ?? []).map(source => source.status === "failed" || source.status === "not_collected" ? "unavailable" as const : "ok" as const),
-      ]));
-      status = collectCommandOutcome(outcome).status;
-      if (outcome.exitCode) reason = gapMessages(diagnosis.findings).join("；") || "未取得所选 Service 的业务记录";
+      status = aggregateEvidence(target.bundle.getItems());
+      if (status === CommandStatus.Failed) reason = gapMessages(diagnosis.findings).join("；") || "未取得所选 Service 的业务记录";
     }
     try {
       writeDataEvidence(target.bundle, target.config, dataCommand.providers, services, projected, startedAt, diagnosis, reason);
@@ -162,8 +172,9 @@ function writeDataEvidence(
   for (const service of services) {
     for (const stage of ["expand", "provide"] as const) {
       const results = facts.capabilityResults.filter(item => item.service === service && item.stage === stage);
-      if (results.length) bundle.fill(`data-${stage}-${service}`, {
-        status: results.every(item => item.status === "collected") ? "ok" : "partial",
+      if (results.length) bundle.addStep({
+        id: `data-${stage}-${service}`, service, title: `${service} 业务数据`, risk: "observe",
+        status: results.some(item => item.status === "failed") ? "failed" : "ok",
         output: JSON.stringify({ results }, null, 2), ext: "json",
       });
     }

@@ -122,3 +122,23 @@ Document，包括本次没有证据的服务。同一来源、同一版本的原
 下游被调用方，同组内每个 Service 只展示一次。对端有证据页时可以直接跳转。
 这份静态声明可用于决定下一步看哪个服务，某次请求实际经过的路径由 Trace 或日志核实。
 根 `AGENTS.md` 在生成服务页时说明按 Service 查证的阅读顺序。
+
+## 证据采集结果
+
+`collection.json` 的 `items` 按证据 ID 保存最终结果。每个 `EvidenceSpec` 只对应一个 `EvidenceItem`。
+`steps` 依次记录操作的 `ok / failed / skipped`、耗时、错误和原始文件。重试成功后，先前失败的操作仍可回查，
+命令只汇总最终证据。收尾时，已声明但没有结果的证据会记为 `unavailable` 并说明原因。
+
+| `EvidenceResult.status` | 含义 | 例子 |
+| --- | --- | --- |
+| `collected` | 查询成功 | 时间窗口内有零条日志 |
+| `not_found` | 精确查询确认对象不存在 | 按主键查无记录 |
+| `partial` | 有可用结果且存在已知缺口 | 返回的数据被截断 |
+| `failed` | 执行采集失败 | 连接目标时确认网络不可达 |
+| `unavailable` | 缺少采集前提 | 未取得上游提供的实例 ID |
+| `unnecessary` | 已确认无需采集 | 实例未重启，无需读取上次运行的日志 |
+
+后四种状态必须提供 `reason`。`failed` 可附带 `errorKind` 和 `errorCode`。
+`unnecessary` 不参与汇总。没有缺口时为 `ok`，有缺口且取得可用证据时为 `partial`，
+只有失败或不可用时为 `failed`。取消和交付失败由命令单独处理。比如 Trace 查询成功返回零条 Span，
+查询记为 `collected`，报告记为 `unavailable`，命令会说明无法交付报告的原因。

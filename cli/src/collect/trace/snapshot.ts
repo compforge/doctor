@@ -8,11 +8,16 @@ export const TRACE_FILES = { spans: "spans.jsonl", tree: "tree.json", analysis: 
 
 export interface TraceCollection {
   scope: "trace" | "span";
-  /** Completeness of this query, not a claim that a single-span query captured the entire trace. */
-  complete: boolean;
   span_id?: string;
   source?: import("@compforge/harness-toolbox/tracedb").TraceSnapshot["kind"];
-  coverage?: TraceCoverage;
+  coverage: TraceCoverage;
+}
+
+/** @spec A bounded scan can succeed without proving that every span was reported.
+ * @link cli/docs/commands/trace.md
+ */
+export function hasTraceGap(collection: TraceCollection): boolean {
+  return collection.coverage.status === "partial" || collection.coverage.status === "empty";
 }
 
 type SavedSpan = Pick<NormSpan, "span_id" | "parent_span_id" | "name" | "start_ms" | "dur_ms" | "service"
@@ -20,7 +25,7 @@ type SavedSpan = Pick<NormSpan, "span_id" | "parent_span_id" | "name" | "start_m
 
 /** Frozen projection, not executable Plugin code. Node identity survives Plugin upgrades and offline delivery. */
 export interface TraceSnapshot {
-  schema_version: 3;
+  schema_version: 4;
   kind: "doctor.trace";
   trace_id: string;
   collection: TraceCollection;
@@ -37,7 +42,7 @@ export function writeTraceJson(dir: string, name: string, value: unknown): void 
 
 /** Materialize while the lease is alive; persist values, never temporary harness paths. */
 async function withTraceAnalysis(dir: string, traceId: string, contributions: TraceContributions | undefined,
-  completeTrace: boolean, consume: (analysis: AnalysisContext, harness: TraceHarness) => void, source?: Source): Promise<void> {
+  collection: TraceCollection, consume: (analysis: AnalysisContext, harness: TraceHarness) => void, source?: Source): Promise<void> {
   const { genAiSpecs, JaegerFileSource, TraceHarness } = await import("@compforge/trace-harness");
   const harness = new TraceHarness(contributions ?? { specs: genAiSpecs() });
   const session = harness.open(source ?? new JaegerFileSource(join(dir, TRACE_FILES.spans)), { config: { activeTraces: 1 } });
@@ -45,8 +50,27 @@ async function withTraceAnalysis(dir: string, traceId: string, contributions: Tr
     const dataset = await session.select({ trace_ids: [traceId], limit: 1 });
     const lease = await session.tree(dataset, traceId);
     try {
-      // Absence-based diagnosis and trace-wide measurements are invalid for a single span / partial download.
-      const analysis = await session.analyze(lease.analysis, completeTrace ? {} : { diagnosis: false, metrics: [] });
+      const wholeTrace = collection.scope === "trace";
+      // File scans lack TraceDB metadata. A single-span query intentionally excludes its parents.
+      if (!source) {
+        const spans = lease.analysis.trace.spans;
+        const coverage = collection.coverage;
+        coverage.observed = spans.size;
+        if (wholeTrace) {
+          const missing = new Set<string>();
+          for (const span of spans.values()) {
+            if (span.parent_span_id && !spans.has(span.parent_span_id)) missing.add(span.parent_span_id);
+          }
+          coverage.missingParents = [...missing];
+        }
+        if (coverage.missingParents.length || coverage.reported !== undefined && coverage.reported !== spans.size) {
+          coverage.status = "partial";
+        }
+      }
+      const analysis = await session.analyze(lease.analysis, {
+        diagnosis: wholeTrace && collection.coverage.status === "complete",
+        metrics: wholeTrace && !hasTraceGap(collection) ? undefined : [],
+      });
       await session.prepareView(analysis, { full: true });
       consume(analysis, harness);
     } finally { await lease.close(); }
@@ -55,7 +79,7 @@ async function withTraceAnalysis(dir: string, traceId: string, contributions: Tr
 
 export async function exportTraceSnapshot(dir: string, traceId: string, collection: TraceCollection,
   contributions?: TraceContributions, source?: Source): Promise<void> {
-  await withTraceAnalysis(dir, traceId, contributions, collection.scope === "trace" && collection.complete, (analysis, harness) => {
+  await withTraceAnalysis(dir, traceId, contributions, collection, (analysis, harness) => {
     const trace = analysis.trace;
     const visible = harness.visibleMeasurements(trace, analysis.measurements);
     // Prepare only report-selected anchors; explicit offline node queries prepare other anchors on demand.
@@ -63,7 +87,7 @@ export async function exportTraceSnapshot(dir: string, traceId: string, collecti
       visible.nodes[id]?.some(m => m.kind === "calls_until_node_end")) });
     const sessionViews = analysis.sessionViews?.length ? analysis.sessionViews : undefined;
     const snapshot: TraceSnapshot = {
-      schema_version: 3, kind: "doctor.trace", trace_id: traceId, collection,
+      schema_version: 4, kind: "doctor.trace", trace_id: traceId, collection,
       nodes: trace.nodes,
       // Raw records remain in spans.jsonl. Normalized values preserve Plugin normalization for offline views.
       spans: [...trace.spans.values()].map(span => ({
@@ -95,12 +119,12 @@ export async function exportTraceSnapshot(dir: string, traceId: string, collecti
 
 export function readTraceSnapshot(dir: string): TraceSnapshot {
   const snapshot = JSON.parse(readFileSync(join(dir, TRACE_FILES.analysis), "utf8")) as TraceSnapshot;
-  if (snapshot.kind !== "doctor.trace" || snapshot.schema_version !== 3 || !snapshot.trace_id
+  if (snapshot.kind !== "doctor.trace" || snapshot.schema_version !== 4 || !snapshot.trace_id
     || (snapshot.session_views !== undefined && !Array.isArray(snapshot.session_views))
     || !snapshot.views?.default || !snapshot.measurements?.nodes || !Array.isArray(snapshot.measurements?.trace)
     || !Array.isArray(snapshot.nodes) || !Array.isArray(snapshot.spans) || !snapshot.collection
-    || !["trace", "span"].includes(snapshot.collection.scope) || typeof snapshot.collection.complete !== "boolean") {
-    throw new Error("不支持的 trace 证据版本或结构；需要 schema_version=3 的 analysis.json，可用 --trace-file 重新导入原始 spans");
+    || !["trace", "span"].includes(snapshot.collection.scope) || !["complete", "unknown", "partial", "empty"].includes(snapshot.collection.coverage?.status)) {
+    throw new Error("不支持的 trace 证据版本或结构；需要 schema_version=4 的 analysis.json，可用 --trace-file 重新导入原始 spans");
   }
   return snapshot;
 }
@@ -132,7 +156,7 @@ export async function selectTraceView(dir: string, options: TraceViewOptions = {
   if (!options.node && (options.view === undefined || options.view === "default")) return snapshot.views.default;
   if (!options.node && options.view === "agent" && snapshot.views.agent) return snapshot.views.agent;
   const analysis = await snapshotAnalysis(dir, snapshot);
-  if (snapshot.collection.scope === "trace" && snapshot.collection.complete
+  if (snapshot.collection.scope === "trace" && !hasTraceGap(snapshot.collection)
     && options.node && ["measurements", "timeline"].includes(options.view ?? "")) {
     new TraceHarness({}).prepare(analysis, { callBreakdowns: [options.node] });
   }

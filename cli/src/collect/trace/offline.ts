@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { aggregateCommandStatus, CommandStatus, type CommandContext, type CommandResult } from "../../command";
-import type { StepRecord } from "../evidence";
+import { isEvidenceGap } from "../outcome";
 import type { TraceOutput } from "./index";
-import { readTraceSnapshot, TRACE_FILES, writeTraceJson, type TraceSnapshot } from "./snapshot";
+import { hasTraceGap, readTraceSnapshot, TRACE_FILES, writeTraceJson, type TraceSnapshot } from "./snapshot";
 import { decodeSpanPayloads } from "./decode";
 
 type TraceManifest = import("../../command/manifest").Manifest;
@@ -156,8 +156,8 @@ export async function runOfflineTrace(input: { from: string; node?: string; span
     };
     if (detail) writeTraceJson(dir, "selection.json", detail);
     writeTraceJson(dir, "collection.json", collection);
-    const incomplete = !trace.snapshot?.collection.complete
-      || trace.collection.steps?.some(step => !["ok", "unnecessary"].includes(step.status) || step.truncation);
+    const incomplete = !trace.snapshot || hasTraceGap(trace.snapshot.collection)
+      || trace.collection.items?.some(isEvidenceGap) || trace.collection.steps?.some(step => step.truncation);
     const status = !trace.snapshot ? CommandStatus.Failed : incomplete ? CommandStatus.Partial : CommandStatus.Ok;
     items.push({ bizId: String(trace.collection.target!.input_id ?? trace.snapshot?.trace_id ?? "trace"),
       traceIds: [String(trace.collection.target!.trace_id)], status, artifacts: [artifact],

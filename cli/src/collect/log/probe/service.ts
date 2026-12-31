@@ -3,7 +3,7 @@ import { PROBE_RUNNABLE, type Probe } from "../../protocol";
 import { PodLogDataSource } from "@compforge/harness-toolbox/kubernetes/pod/log/datasource";
 import type { LogCaptureResult as Capture } from "@compforge/harness-common";
 import { kubernetesClientSource } from "../../../infra/k8s/resources";
-import { captureRecords, unavailable } from "./capture";
+import { captureRecords, logEvidenceStatus, unavailable } from "./capture";
 import { correlateLogs, needsCorrelation, type LogCorrelations } from "./correlate";
 import { captureServiceSources } from "./sources";
 import type {
@@ -94,22 +94,15 @@ function recordPodLog(ctx: LogCommandContext, input: LogCaptureResult): void {
   const { capture } = input;
   const previousSuffix = input.previous ? "-previous" : "";
   const rangeSuffix = input.rangeIndex === undefined ? "" : `-range-${input.rangeIndex + 1}`;
-  const partial = capture.captureStatus === "partial";
-  ctx.bundle.addStep({
+  ctx.bundle.record({
     service: input.service,
     id: `logs-${input.service}-${input.pod}-${input.container}${previousSuffix}${rangeSuffix}`,
     title: input.previous
       ? `${input.pod}/${input.container} 上一次重启前日志`
       : `${input.pod}/${input.container} 日志`,
     risk: "observe",
-    status: capture.captureStatus === "partial"
-      ? "partial"
-      : capture.captureStatus === "unavailable"
-        ? input.previous ? "unavailable" : "failed"
-        : "ok",
-    reason: capture.captureStatus === "complete"
-      ? undefined
-      : `${partial ? "部分采集" : "采集不可用"}：${capture.reason ?? capture.captureStatus}`,
+    status: logEvidenceStatus(capture),
+    reason: capture.captureStatus === "complete" ? undefined : capture.reason || capture.captureStatus,
     reused: capture.reused,
     durationMs: capture.durationMs,
     rawFilePath: capture.rawFilePath,

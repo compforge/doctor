@@ -36,18 +36,18 @@ export function makePluginWorkloadProbe(
       if (runtime && runtime.status !== "collected") return probeUnavailable(runtime.reason);
       return runtime?.pods.length ? PROBE_RUNNABLE : probeUnavailable(`${service.name}/${declaration.workload} 当前没有可探测的 Pod Instance`);
     },
-    onUnavailable: (ctx, reason) => ctx.bundle.addResult({
+    onUnavailable: (ctx, reason) => ctx.bundle.record({
       id,
       title: `${service.name}/${declaration.workload} · ${declaration.id}`,
       risk: "observe",
       status: "unavailable",
       reason,
     }),
-    onFailed: (ctx, reason, error) => ctx.bundle.addResult({
+    onFailed: (ctx, reason, error) => ctx.bundle.record({
       id,
       title: `${service.name}/${declaration.workload} · ${declaration.id}`,
       risk: "observe",
-      status: "unavailable",
+      status: "failed",
       ...acquisitionFailure(error ?? reason),
     }),
     run: async (ctx, facts, config) => {
@@ -63,7 +63,7 @@ export function makePluginWorkloadProbe(
           const stepId = `${id}-${pod.pod}`;
           const title = `${service.name}/${declaration.workload}/${pod.pod} · ${declaration.id}`;
           if (managed.signal.aborted) {
-            ctx.bundle.addResult({ id: stepId, title, risk: "observe", status: "skipped", reasonCode: "cancelled", reason: "采集已取消" });
+            ctx.bundle.record({ id: stepId, title, risk: "observe", status: "unavailable", reasonCode: "cancelled", reason: "采集已取消" });
             continue;
           }
           const startedAt = Date.now();
@@ -95,22 +95,22 @@ export function makePluginWorkloadProbe(
               summary: encoded.summary,
             };
             observations.push(observation);
-            ctx.bundle.addResult({
+            ctx.bundle.record({
               id: stepId,
               title,
               risk: "observe",
-              status: result.status,
+              status: result.status === "ok" ? "collected" : result.status,
               ...(result.status !== "ok" ? { reason: result.reason } : {}),
               output: JSON.stringify(observation, null, 2),
               ext: "json",
             });
           } catch (error) {
             recordExecutionFailure(error, { phase: "plugin-workload", target: stepId, startedAt });
-            ctx.bundle.addResult({
+            ctx.bundle.record({
               id: stepId,
               title,
               risk: "observe",
-              status: "unavailable",
+              status: "failed",
               ...(managed.signal.aborted ? { reasonCode: "cancelled", reason: "采集已取消" } : acquisitionFailure(error)),
             });
           }

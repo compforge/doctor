@@ -1,3 +1,4 @@
+import { CommandStatus } from "../src/command/status";
 import { createServiceCatalog, type PluginDefinition } from "@compforge/doctor-plugin";
 import type { SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import { EvidenceDependency, type Detector, type TraceContributions } from "@compforge/trace-harness";
@@ -6,7 +7,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OUTCOME_UNREACHED_REASON } from "../src/collect/evidence";
+import { EVIDENCE_UNREACHED_REASON } from "../src/collect/evidence";
 import {
   accumulateStats,
   buildTraceSummary,
@@ -25,9 +26,9 @@ async function collectTrace(
   options: Parameters<typeof collectTraceEvidence>[0] & { contributions?: TraceContributions },
   log: Parameters<typeof collectTraceEvidence>[1],
   search?: Parameters<typeof collectTraceEvidence>[2],
-): Promise<number> {
+) {
   const code = await collectTraceEvidence(options, log, search);
-  if (code === 0) await renderTraceEvidence(options.outputDir);
+  if (code === "ok") await renderTraceEvidence(options.outputDir);
   return code;
 }
 
@@ -173,7 +174,7 @@ describe("trace 输出格式", () => {
  * 所以只要假一个 SearchEngine 就能把主链路和早退路径都跑到。
  */
 describe("collectTrace 记账", () => {
-  const OUTCOME_IDS = ["resolve-id", "count", "download"];
+  const STEP_IDS = ["resolve-id", "count", "download"];
 
   function traceOpts(outputDir: string) {
     return {
@@ -219,9 +220,9 @@ describe("collectTrace 记账", () => {
   test("span 数为 0 时，download 有交代且原因说得清", async () => {
     const dir = mkdtempSync(join(tmpdir(), "doctor-trace-"));
     const code = await collectTrace(traceOpts(dir), () => { }, fakeSearch({ count: 0 }));
-    expect(code).toBe(1);
-    const byId = new Map(manifestOf(dir).steps.map((s: any) => [s.id, s]));
-    expect(byId.get("count")).toMatchObject({ status: "ok" });
+    expect(code).toBe(CommandStatus.Failed);
+    const byId = new Map(manifestOf(dir).items.map((s: any) => [s.id, s]));
+    expect(byId.get("count")).toMatchObject({ status: "collected" });
     // 以前 manifest 最后一行是 count=ok，download 行不存在——机器消费方无法区分
     // "下载没跑"和"跑了没记"
     expect(byId.get("download")).toMatchObject({ status: "unavailable" });
@@ -231,8 +232,8 @@ describe("collectTrace 记账", () => {
   test("count 查询失败时，download 有交代", async () => {
     const dir = mkdtempSync(join(tmpdir(), "doctor-trace-"));
     const code = await collectTrace(traceOpts(dir), () => { }, fakeSearch({}));
-    expect(code).toBe(1);
-    const byId = new Map(manifestOf(dir).steps.map((s: any) => [s.id, s]));
+    expect(code).toBe(CommandStatus.Failed);
+    const byId = new Map(manifestOf(dir).items.map((s: any) => [s.id, s]));
     expect(byId.get("count")).toMatchObject({ status: "failed" });
     expect(byId.get("download")).toMatchObject({ status: "unavailable" });
   });
@@ -249,10 +250,10 @@ describe("collectTrace 记账", () => {
       },
     };
     const code = await collectTrace({ ...traceOpts(dir), pageSize: 1 }, () => {}, search);
-    expect(code).toBe(1);
+    expect(code).toBe(CommandStatus.Partial);
     expect(readFileSync(join(dir, "spans.jsonl"), "utf8").trim()).toBe(JSON.stringify(span));
     const analysis = JSON.parse(readFileSync(join(dir, "analysis.json"), "utf8"));
-    expect(analysis.collection).toEqual({ scope: "trace", complete: false });
+    expect(analysis.collection).toMatchObject({ scope: "trace", coverage: { status: "partial", truncated: true } });
     expect(manifestOf(dir).steps.find((step: { id: string }) => step.id === "download"))
       .toMatchObject({ status: "failed", reason: "second page failed" });
   });
@@ -280,7 +281,7 @@ describe("collectTrace 记账", () => {
       },
     }, () => { });
 
-    expect(code).toBe(1);
+    expect(code).toBe(CommandStatus.Failed);
     expect(closeCount).toBe(0);
   });
 
@@ -291,12 +292,12 @@ describe("collectTrace 记账", () => {
       () => { },
       fakeSearch({ count: 1, spans: [{ traceID: "abc123", spanID: "s1", operationName: "op" }] }),
     );
-    expect(code).toBe(0);
+    expect(code).toBe(CommandStatus.Ok);
     const steps: any[] = manifestOf(dir).steps;
     const byId = new Map(steps.map((s) => [s.id, s]));
-    for (const id of OUTCOME_IDS) expect(byId.get(id)).toMatchObject({ status: "ok" });
+    for (const id of STEP_IDS) expect(byId.get(id)).toMatchObject({ status: "ok" });
     // 兜底文案出现 = 有代码路径漏了记账
-    expect(steps.filter((s) => s.reason === OUTCOME_UNREACHED_REASON)).toEqual([]);
+    expect(steps.filter((s) => s.reason === EVIDENCE_UNREACHED_REASON)).toEqual([]);
     // id 不重复
     const ids = steps.map((s) => s.id);
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
@@ -330,7 +331,7 @@ describe("collectTrace 记账", () => {
       { ...traceOpts(dir), contributions: { specs: genAiSpecs(), detectors: [detector] } },
       () => { }, fakeSearch({ count: spans.length, spans }),
     );
-    expect(code).toBe(0);
+    expect(code).toBe(CommandStatus.Ok);
     expect(detectedCount).toBe(3);
     const html = readFileSync(join(dir, "trace.html"), "utf-8");
     expect(html).toContain("calls_until_node_end");
@@ -376,7 +377,7 @@ describe("collectTrace 记账", () => {
         }],
       },
     }, () => { }, search);
-    expect(code).toBe(0);
+    expect(code).toBe(CommandStatus.Ok);
     expect(computes).toBe(1);
     expect(remoteReads).toBe(1);
     expect(readAfterClose).toBeDefined();
@@ -402,7 +403,7 @@ describe("collectTrace 记账", () => {
     }, () => { }, fakeSearch({
       count: 1, spans: [{ traceID: "abc123", spanID: "s1", operationName: "op" }],
     }));
-    expect(await rendering).toBe(1);
+    expect(await rendering).toBe(CommandStatus.Partial);
     expect(manifestOf(dir).steps.find((step: { id: string }) => step.id === "analysis")).toMatchObject({
       status: "failed", reason: "plugin analysis failed",
     });
@@ -429,7 +430,7 @@ describe("collectTrace 记账", () => {
       fakeSearch({ count: 1, spans: [{ traceID: "abc123", spanID: "s1", operationName: "op" }] }),
     );
 
-    expect(code).toBe(0);
+    expect(code).toBe(CommandStatus.Ok);
     expect(JSON.stringify(archiveOf(dir))).toContain("plugin-scoped-finding");
   });
 });

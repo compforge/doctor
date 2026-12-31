@@ -7,6 +7,15 @@ import { diagnosticMessage } from "../../../command/diagnostic";
 import { DEFAULT_LOG_CAPTURE_POLICY } from "../../../command/log-policy";
 import type { LogCommandContext, LogProbeConfig } from "../model";
 
+export function logEvidenceStatus(result: Pick<LogCaptureResult, "captureStatus" | "readStarted">) {
+  switch (result.captureStatus) {
+    case "complete": return "collected";
+    case "partial": return "partial";
+    case "skipped": return "unnecessary";
+    case "unavailable": return result.readStarted ? "failed" : "unavailable";
+  }
+}
+
 export function unavailable(error: unknown): LogCaptureResult {
   return { captureStatus: "unavailable", reason: diagnosticMessage(error), bytesRead: 0 };
 }
@@ -54,7 +63,7 @@ export async function captureRecords(ctx: LogCommandContext, config: LogProbeCon
     if (verified) flush();
   } catch (error) {
     verified = false;
-    result = unavailable(error);
+    result = { ...unavailable(error), readStarted: true };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }

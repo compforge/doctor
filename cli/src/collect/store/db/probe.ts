@@ -20,7 +20,7 @@ function accessEvaluation(facts: DbInspectionFacts) {
 }
 
 function unavailable(outcome: string) {
-  return (ctx: DbCommandContext, reason: string) => ctx.bundle.fill(outcome, { status: "unavailable", reason });
+  return (ctx: DbCommandContext, reason: string) => ctx.bundle.record(outcome, { status: "unavailable", reason });
 }
 
 function reason(prefix: string, error: unknown): string {
@@ -47,10 +47,10 @@ const HEALTH_PROBE: DbProbe = {
         connectionAndQueryLatencyMs,
         queryLatencyMs: Date.now() - reusedAt,
       };
-      ctx.bundle.fill("health", { status: "ok", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
+      ctx.bundle.record("health", { status: "collected", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("health", { status: "failed", reason: reason("DB 健康检查失败", error) });
+      ctx.bundle.record("health", { status: "failed", reason: reason("DB 健康检查失败", error) });
       return [];
     }
   },
@@ -69,10 +69,10 @@ const SERVER_INFO_PROBE: DbProbe = {
         producer: { origin: "core" as const, id: "server-info" },
         ...await collectMysqlServerInfo(ctx.database!, ctx.target!),
       };
-      ctx.bundle.fill("server-info", { status: "ok", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
+      ctx.bundle.record("server-info", { status: "collected", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("server-info", { status: "failed", reason: reason("读取 DB 服务信息失败", error) });
+      ctx.bundle.record("server-info", { status: "failed", reason: reason("读取 DB 服务信息失败", error) });
       return [];
     }
   },
@@ -91,10 +91,10 @@ const CAPACITY_PROBE: DbProbe = {
         producer: { origin: "core" as const, id: "capacity" },
         ...await collectMysqlCapacity(ctx.database!, ctx.target!),
       };
-      ctx.bundle.fill("capacity", { status: "ok", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
+      ctx.bundle.record("capacity", { status: "collected", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("capacity", { status: "failed", reason: reason("读取 schema 容量失败", error) });
+      ctx.bundle.record("capacity", { status: "failed", reason: reason("读取 schema 容量失败", error) });
       return [];
     }
   },
@@ -116,10 +116,10 @@ const LOAD_PROBE: DbProbe = {
         producer: { origin: "core" as const, id: "load" },
         ...await collectMysqlLoad(ctx.database!, ctx.target!, serverInfo?.maxConnections ?? 0),
       };
-      ctx.bundle.fill("load", { status: "ok", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
+      ctx.bundle.record("load", { status: "collected", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("load", { status: "failed", reason: reason("读取 DB 负载失败", error) });
+      ctx.bundle.record("load", { status: "failed", reason: reason("读取 DB 负载失败", error) });
       return [];
     }
   },
@@ -138,10 +138,10 @@ const LOCK_WAITS_PROBE: DbProbe = {
         producer: { origin: "core" as const, id: "lock-waits" },
         ...await collectMysqlLockWaits(ctx.database!, ctx.target!),
       };
-      ctx.bundle.fill("lock-waits", { status: "ok", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
+      ctx.bundle.record("lock-waits", { status: "collected", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("lock-waits", {
+      ctx.bundle.record("lock-waits", {
         status: "unavailable",
         reason: reason("当前账号或版本无法读取 InnoDB 事务", error),
       });

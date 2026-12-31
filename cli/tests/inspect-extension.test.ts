@@ -127,7 +127,7 @@ test("workload.inspect publishes selected instance facts to another Service, wit
     });
     expect(JSON.stringify(snapshot)).not.toContain("secret");
     expect(selectFacts(evidence, { instanceUid: "bad-uid" })).toHaveLength(0);
-    expect(ctx.bundle.getSteps().some(step => step.status === "unavailable")).toBeTrue();
+    expect(ctx.bundle.getItems().some(item => item.status === "failed")).toBeTrue();
     expect(disposed).toBe(2);
   } finally { opening.mockRestore(); await command.disposeClients(); rmSync(directory, { recursive: true, force: true }); }
 });

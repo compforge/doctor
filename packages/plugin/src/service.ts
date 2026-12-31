@@ -1,3 +1,4 @@
+import type { EvidenceResult } from "./evidence";
 import { repositoryId, Service, type Component, type Repository } from "@compforge/harness-common";
 import type { Knowledge } from "./knowledge";
 import type { Case } from "@compforge/spec-case/model";
@@ -130,11 +131,7 @@ export type ServiceInspectSource = {
   source: string;
   subject?: Identity;
   observedAt?: string;
-} & (
-  | { status: "collected" | "not_found" }
-  | { status: "failed"; reason: string; errorKind?: string; errorCode?: string | number }
-  | { status: "not_collected"; reason: string }
-);
+} & EvidenceResult;
 
 /** Query-level outcome; acquisition state is not disguised as a domain Fact. */
 export interface ServiceInspectResult<F extends Fact = Fact> extends InspectQueryResult<F> {
@@ -244,8 +241,8 @@ export interface ServiceInspectQuery extends Query<Identity, ServiceInspectConst
 
 /** Every requested identity has an outcome, including lookup failures. */
 export type ServiceInspectQueryOutcome = { identity: Identity } & (
-  | { status: "collected"; result: ServiceInspectResult }
-  | { status: "failed"; reason: string; sources?: readonly ServiceInspectSource[] }
+  | (Extract<EvidenceResult, { status: "collected" }> & { result: ServiceInspectResult })
+  | (Extract<EvidenceResult, { status: "failed" }> & { sources?: readonly ServiceInspectSource[] })
 );
 
 /**

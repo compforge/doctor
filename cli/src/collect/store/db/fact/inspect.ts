@@ -22,8 +22,8 @@ export function makeDbConfigurationInspect(): Inspect<DbInspectionFacts, DbComma
           container: ctx.target.source.container, path: ctx.target.source.path,
         } : undefined,
       };
-      ctx.bundle.fill("runtime-config", {
-        status: "ok",
+      ctx.bundle.record("runtime-config", {
+        status: "collected",
         output: `${JSON.stringify({ status: "collected", ...configuration }, null, 2)}\n`,
         ext: "json",
       });
@@ -41,22 +41,22 @@ export function makeDbAccessInspect(): Inspect<DbInspectionFacts, DbCommandConte
         const reason = facts.configuration?.status === "collected"
           ? "DB target 未解析"
           : facts.configuration?.reason ?? "DB 配置未确认";
-        ctx.bundle.fill("access-preparation", { status: "unavailable", reason });
+        ctx.bundle.record("access-preparation", { status: "unavailable", reason });
         return { access: unavailableFact("store.db.access", "db-access", reason) };
       }
       try {
         const client = await borrowDatabase(ctx.command, { ...ctx.config, capability: ctx.capability }, ctx.executor);
         ctx.database = client.database;
         const access = { backend: "mysql" as const, channel: "service-port-forward" as const };
-        ctx.bundle.fill("access-preparation", {
-          status: "ok",
+        ctx.bundle.record("access-preparation", {
+          status: "collected",
           output: `${JSON.stringify(access, null, 2)}\n`,
           ext: "json",
         });
         return { access: collectedFact("store.db.access", "db-access", access) };
       } catch (error) {
         const reason = `准备 DB 访问通道失败：${error instanceof Error ? error.message : String(error)}`;
-        ctx.bundle.fill("access-preparation", { status: "failed", reason });
+        ctx.bundle.record("access-preparation", { status: "failed", reason });
         return { access: failedFact("store.db.access", "db-access", reason) };
       }
     },

@@ -11,6 +11,7 @@ interface ManifestStep {
 }
 
 interface EvidenceManifest {
+  items?: ManifestStep[];
   steps?: ManifestStep[];
 }
 
@@ -31,11 +32,11 @@ function failureLog(bundleDir: string, collectCode: number, reason?: string): st
   const lines = [`collect_exit_code=${collectCode}`, ...(reason ? [`reason=${reason}`] : [])];
   try {
     const manifest = JSON.parse(readFileSync(resolve(bundleDir, "collection.json"), "utf-8")) as EvidenceManifest;
-    const incomplete = (manifest.steps ?? []).filter((step) =>
+    const incomplete = (manifest.items?.length ? manifest.items : manifest.steps ?? []).filter((step) =>
       step.status === "partial" || step.status === "failed" || step.status === "unavailable"
     );
     if (incomplete.length) {
-      lines.push("", "incomplete_steps:");
+      lines.push("", manifest.items?.length ? "incomplete_items:" : "incomplete_steps:");
       for (const step of incomplete) {
         lines.push(
           `- ${step.id ?? "unknown"} [${step.status ?? "unknown"}]`

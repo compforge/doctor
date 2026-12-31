@@ -1,11 +1,11 @@
 import type { ServiceDatabaseDataSource } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { commandOutcome, type CommandResult, type CommandStatus, type CommandContext } from "../../../command";
+import { commandOutcome, type CommandResult, CommandStatus, type CommandContext } from "../../../command";
 
 import { useLogger } from "../../../terminal/log";
 import { runCollect } from "../../engine";
-import type { OutcomeDecl } from "../../evidence";
-import { collectCommandOutcome, evaluateCollectOutcome } from "../../outcome";
+import type { EvidenceSpec } from "../../evidence";
+import { aggregateEvidence } from "../../outcome";
 import type { StoreConfig } from "../config";
 import { createStoreBundle, finishStoreBundle } from "../artifacts";
 import type { DbCommandContext } from "./context";
@@ -16,7 +16,7 @@ import { groupDbObservations, type DbDiagnosis } from "./model";
 import { makeDbProbes } from "./probe";
 import { buildDbSummary } from "./render";
 
-const DB_OUTCOMES: readonly OutcomeDecl[] = [
+const DB_EVIDENCE: readonly EvidenceSpec[] = [
   { id: "runtime-config", title: "从 Service Pod 解析 DB 配置（凭据已移除）", risk: "observe" },
   { id: "access-preparation", title: "准备 DB 本机访问通道", risk: "observe" },
   { id: "health", title: "DB 连通性与只读查询健康检查", risk: "observe" },
@@ -24,7 +24,6 @@ const DB_OUTCOMES: readonly OutcomeDecl[] = [
   { id: "capacity", title: "DB schema 逻辑容量与 Top 表", risk: "observe" },
   { id: "load", title: "DB 5 秒负载增量与连接饱和度", risk: "observe" },
   { id: "lock-waits", title: "DB 活跃事务与锁等待", risk: "observe" },
-  { id: "findings", title: "DB 健康、容量与负载判读", risk: "observe" },
 ];
 
 export async function runStoreDb(
@@ -33,7 +32,7 @@ export async function runStoreDb(
   executor: Executor,
 ): Promise<CommandResult<void>> {
   const capability = config.capability as ServiceDatabaseDataSource;
-  const state = createStoreBundle("db", config.output, config.outputFormat, DB_OUTCOMES, commandContext);
+  const state = createStoreBundle("db", config.output, config.outputFormat, DB_EVIDENCE, commandContext);
   const log = (line: string) => useLogger().info(`${line}`);
   const ctx: DbCommandContext = {
     command: commandContext,
@@ -94,14 +93,14 @@ export async function runStoreDb(
     return finish(1, `# DB Store 诊断失败\n\n${reason}\n`);
   }
 
-  state.bundle.fill("findings", {
-    status: "ok",
+  state.bundle.addStep({
+    id: "findings", title: "DB 健康、容量与负载判读", risk: "observe", status: "ok",
     output: `${JSON.stringify(diagnosis.findings, null, 2)}\n`,
     ext: "json",
   });
   const observations = groupDbObservations(diagnosis.evidence.observations);
-  const outcome = evaluateCollectOutcome(state.bundle.getOutcomes().filter(item => item.id !== "findings").map(item => item.status));
-  return finish(outcome.exitCode, buildDbSummary(config, facts, observations, diagnosis.findings), collectCommandOutcome(outcome).status);
+  const status = aggregateEvidence(state.bundle.getItems());
+  return finish(status === CommandStatus.Failed ? 1 : 0, buildDbSummary(config, facts, observations, diagnosis.findings), status);
 }
 
 export * from "./detector";

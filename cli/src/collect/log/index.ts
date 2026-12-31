@@ -34,7 +34,7 @@ import {
 } from "../../terminal/kubernetes-access";
 import { runCollectBatch } from "../engine";
 import { EvidenceBundle } from "../evidence";
-import { collectCommandOutcome, evaluateCollectOutcome } from "../outcome";
+import { aggregateEvidence } from "../outcome";
 import { recordFailureBundle } from "../output/failure-bundle";
 import { ServiceDependencyRuntime } from "../shared/service-dependency";
 import { buildIndexExpr } from "../trace/jaeger-index";
@@ -475,6 +475,16 @@ export async function collectLog(
 async function writeLogEvidence(ctx: LogCommandContext, diagnosis: LogDiagnosis, startedAt: string): Promise<LogItemResult> {
   const { config, bundle, log } = ctx;
   const facts = diagnosis.evidence.facts;
+  const missing = facts.servicePods.status === "collected"
+    ? Object.values(facts.servicePods.missing).flat() : [facts.servicePods.reason];
+  for (const item of diagnosis.evidence.observations) {
+    if (!item.pods.length && !item.sources?.length) missing.push(`${item.service} 没有可用的日志来源`);
+    missing.push(...item.correlation?.gaps ?? []);
+  }
+  missing.push(...config.resolutionGaps ?? []);
+  missing.forEach((reason, index) => bundle.record({
+    id: `log-gap-${index}`, title: "日志来源", status: "unavailable", reason,
+  }));
   bundle.writeCollection({
     doctorVersion: DOCTOR_CLI_VERSION,
     kubectlVersion: facts.runtime.status === "collected" ? facts.runtime.kubectlVersion : undefined,
@@ -491,16 +501,7 @@ async function writeLogEvidence(ctx: LogCommandContext, diagnosis: LogDiagnosis,
   writeFileSync(join(bundle.dir, "log-stats.json"), `${JSON.stringify(rendered.stats, null, 2)}\n`, "utf-8");
   await writeServiceLogs(bundle.dir, logKeys(config).map(key => key.identity.value), config.namespace, config.services);
   log(`[collect] ${config.bizId ?? "Service 日志"}: ${formatLogCaptureStats(rendered.stats, config.bizId === undefined)}`);
-  const outcome = evaluateCollectOutcome([
-    ...(diagnosis.evidence.facts.servicePods.status === "collected"
-      ? Object.values(diagnosis.evidence.facts.servicePods.missing).flat().map(() => "unavailable" as const)
-      : ["unavailable" as const]),
-    ...diagnosis.evidence.observations.flatMap(item => {
-      const captures = [...item.pods, ...item.sources ?? []];
-      return captures.length ? captures.map(capture => capture.captureStatus === "complete" ? "ok" as const : capture.captureStatus)
-        : ["unavailable" as const];
-    }),
-  ]);
+  const status = aggregateEvidence(bundle.getItems());
   const recoveredTraces: ResolvedPluginTraceId[] = [];
   for (const { service, correlation } of diagnosis.evidence.observations) {
     for (const traceId of correlation?.traceIds ?? []) {
@@ -509,15 +510,14 @@ async function writeLogEvidence(ctx: LogCommandContext, diagnosis: LogDiagnosis,
       }
     }
   }
-  const hasGaps = config.resolutionGaps?.length || diagnosis.evidence.observations.some(item => item.correlation?.gaps?.length);
   return {
     ...(recoveredTraces.length ? { recoveredTraces } : {}),
-    status: hasGaps && collectCommandOutcome(outcome).status === CommandStatus.Ok ? CommandStatus.Partial : collectCommandOutcome(outcome).status,
+    status,
     // Project the already captured evidence; zero matches cannot stand in for a failed read.
     stats: rendered.stats,
     missingEvidence: [...new Set([...gapMessages(diagnosis.findings), ...(config.resolutionGaps ?? [])])],
     ...(config.resolutionGaps?.length ? { resolutionGaps: config.resolutionGaps } : {}),
-    ...(outcome.evidence !== "complete" ? { reason: "日志证据不完整，详见采集结果与 Findings" } : {})
+    ...(status !== CommandStatus.Ok ? { reason: "日志证据不完整，详见采集结果与 Findings" } : {})
   };
 }
 

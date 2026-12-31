@@ -1,4 +1,4 @@
-import { CommandInputError, CommandStatus, aggregateCommandStatus, commandOutcome, type CommandResult } from "../../command";
+import { CommandInputError, CommandStatus, aggregateCommandStatus, type CommandResult } from "../../command";
 
 import { useLogger } from "../../terminal/log";
 // Trace run owns ID resolution, acquisition and persisted deterministic analysis.
@@ -26,8 +26,8 @@ import { resolvePluginTraceRange } from "../../plugin/trace-range";
 import {
   enforceKubernetesAccess,
 } from "../../terminal/kubernetes-access";
-import { EvidenceBundle, type OutcomeDecl } from "../evidence";
-import { evaluateCollectOutcome } from "../outcome";
+import { EvidenceBundle, type EvidenceSpec } from "../evidence";
+import { aggregateEvidence } from "../outcome";
 import {
   confirmOpenSearchConnection,
   resolveOpenSearchAuth,
@@ -446,10 +446,16 @@ export async function runCollectTrace(
     try {
       if (collectSnapshot) {
         const outcome = await collectSnapshot(task.trace, task.outputDir, contributions);
-        if (outcome.reason) useLogger("collect").warn("trace " + task.trace.traceId + " " + outcome.reason);
+        if (outcome.reason) {
+          const message = "trace " + task.trace.traceId + " " + outcome.reason;
+          if (outcome.coverage?.status === "empty") useLogger("collect").info(message);
+          else useLogger("collect").warn(message);
+        } else if (outcome.coverage?.status === "unknown") {
+          useLogger("collect").info(`trace ${task.trace.traceId} 已观测 ${outcome.coverage.observed} 个 span，覆盖范围未知`);
+        }
         return { ...outcome, artifact };
       }
-      const code = await collectTrace({
+      const status = await collectTrace({
         traceId: task.trace.traceId,
         spanId: opts.span,
         contributions,
@@ -474,7 +480,7 @@ export async function runCollectTrace(
         if (tone === "warning") useLogger().warn(`${line}`);
         else useLogger().info(`${line}`);
       });
-      return { status: commandOutcome(code).status, artifact, reason: undefined };
+      return { status, artifact, reason: undefined };
     } catch (error) {
       useLogger("collect").error(`trace ${task.trace.traceId} 采集失败：${error instanceof Error ? error.message : String(error)}`);
       return { status: CommandStatus.Failed, artifact, reason: undefined };
@@ -563,7 +569,7 @@ export interface TraceCollectOptions {
  * port-forward 起不来、OpenSearch 不可达、count 失败、span 数为 0）
  * 都只写 summary.md，manifest 里下游几行直接消失——而 manifest 才是机器消费的那份。
  */
-const TRACE_OUTCOMES: readonly OutcomeDecl[] = [
+const TRACE_EVIDENCE: readonly EvidenceSpec[] = [
   { id: "resolve-id", title: "trace_id 目标确认", risk: "observe" },
   { id: "count", title: "span 总数查询", risk: "observe" },
   { id: "download", title: "所选范围的 span 下载", risk: "observe" },
@@ -574,9 +580,9 @@ export async function collectTrace(
   opts: TraceCollectOptions,
   log: (line: string, tone?: "info" | "warning") => void,
   injectedSearch?: SearchEngine,
-): Promise<number> {
+): Promise<CommandStatus> {
   const startedAt = new Date().toISOString();
-  const bundle = new EvidenceBundle(opts.outputDir, TRACE_OUTCOMES);
+  const bundle = new EvidenceBundle(opts.outputDir, TRACE_EVIDENCE);
   let preparation: OpenSearchAccessPreparation | undefined;
   let ownsPreparation = false;
   let search: SearchEngine | undefined;
@@ -585,12 +591,16 @@ export async function collectTrace(
   const traceId = opts.traceId;
   let exported = false;
 
-  const finish = async (code: number, target: Record<string, unknown> = {}) => {
+  const collection: import("./snapshot").TraceCollection = {
+    scope: opts.spanId ? "span" : "trace", span_id: opts.spanId, source: "jaeger",
+    coverage: { status: "empty", observed: 0, truncated: false, missingParents: [] },
+  };
+  const finish = async (status: CommandStatus, target: Record<string, unknown> = {}) => {
     if (ownsPreparation) await preparation?.close();
     bundle.writeCollection({
       doctorVersion: DOCTOR_CLI_VERSION,
       target: { ...confirmedTarget, input_id: opts.bizId, trace_id: traceId, span_id: opts.spanId,
-        scope: opts.spanId ? "span" : "trace", index: opts.index,
+        scope: collection.scope, coverage: collection.coverage, index: opts.index,
         resolved_as: opts.traceIdResolution.resolvedAs, source_id: opts.traceIdResolution.sourceId, ...target },
       files: exported ? TRACE_FILES : existsSync(join(opts.outputDir, "spans.jsonl")) ? { spans: TRACE_FILES.spans } : undefined,
       inspectionFacts: {},
@@ -608,7 +618,7 @@ export async function collectTrace(
       startedAt,
       finishedAt: new Date().toISOString(),
     });
-    return code;
+    return status;
   };
   const failSummary = (title: string, reason: string) => {
     bundle.writeSummary(`# trace 采集失败\n\n${title}：${reason}\n`);
@@ -618,8 +628,8 @@ export async function collectTrace(
     bundle.settle(`${title}：${reason}`);
   };
 
-  bundle.fill("resolve-id", {
-    status: "ok",
+  bundle.record("resolve-id", {
+    status: "collected",
     output: JSON.stringify({
       biz_id: opts.bizId,
       trace_id: traceId,
@@ -648,7 +658,7 @@ export async function collectTrace(
     confirmedTarget = confirmation.evidenceTarget ?? {};
     if (confirmation.failure) {
       failSummary(confirmation.failure.title, confirmation.failure.reason);
-      return finish(1, confirmedTarget);
+      return finish(CommandStatus.Failed, confirmedTarget);
     }
 
     // 网络准备统一拥有 Search client 与 port-forward，主链从此只消费准备好的 SearchEngine。
@@ -664,7 +674,7 @@ export async function collectTrace(
     const failure = preparation.failure ?? { title: "OpenSearch 准备失败", reason: "访问通道不完整" };
     log(`[collect] ${failure.reason}`);
     failSummary(failure.title, failure.reason);
-    return finish(1, { ...confirmedTarget, ...preparation.evidenceTarget });
+    return finish(CommandStatus.Failed, { ...confirmedTarget, ...preparation.evidenceTarget });
   }
   search = preparation.search;
   channel = preparation.channel;
@@ -680,23 +690,30 @@ export async function collectTrace(
     signal: opts.signal,
     outputDir: opts.outputDir,
   }, bundle, log);
+  if (probe.downloaded) {
+    collection.coverage = { observed: probe.downloaded, reported: probe.count, truncated: !probe.ok,
+      missingParents: [], status: probe.ok && probe.complete ? "complete" : "partial" };
+  }
   // Even interrupted downloads keep a usable local index; incompleteness must remain visible.
   if (existsSync(join(opts.outputDir, "spans.jsonl"))) {
     try {
-      await exportTraceSnapshot(opts.outputDir, traceId, {
-        scope: opts.spanId ? "span" : "trace", span_id: opts.spanId, complete: probe.ok && probe.complete,
-      }, opts.contributions);
+      await exportTraceSnapshot(opts.outputDir, traceId, collection, opts.contributions);
       exported = true;
-      bundle.fill("analysis", { status: "ok" });
+      if (collection.coverage.missingParents.length) {
+        const reason = "Trace 缺少父 Span";
+        bundle.record({ id: "trace-parents", title: "父 Span", status: "partial", reason });
+        log(reason, "warning");
+      }
+      bundle.record("analysis", { status: "collected" });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      bundle.fill("analysis", { status: "failed", reason });
+      bundle.record("analysis", { status: "failed", reason });
       log(`[collect] 原始 spans 已保留，tree 投影失败：${reason}`, "warning");
     }
   }
   if (!probe.ok) {
     failSummary(probe.title, probe.reason);
-    return finish(1);
+    return finish(probe.downloaded ? CommandStatus.Partial : CommandStatus.Failed);
   }
 
   bundle.writeSummary(
@@ -714,7 +731,7 @@ export async function collectTrace(
     }),
   );
   log(`[collect] 完成（${probe.downloaded}/${probe.count} span）。`);
-  return finish(evaluateCollectOutcome([probe.complete && exported ? "ok" : "unavailable"]).exitCode,
+  return finish(probe.downloaded ? aggregateEvidence(bundle.getItems()) : CommandStatus.Failed,
     { ...confirmedTarget, base_url: baseUrl });
 }
 

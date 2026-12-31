@@ -1,11 +1,11 @@
 import type { ServiceS3DataSource } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { commandOutcome, type CommandResult, type CommandStatus, type CommandContext } from "../../../command";
+import { commandOutcome, type CommandResult, CommandStatus, type CommandContext } from "../../../command";
 
 import { useLogger } from "../../../terminal/log";
 import { runCollect } from "../../engine";
-import type { OutcomeDecl } from "../../evidence";
-import { collectCommandOutcome, evaluateCollectOutcome } from "../../outcome";
+import type { EvidenceSpec } from "../../evidence";
+import { aggregateEvidence } from "../../outcome";
 import type { StoreConfig } from "../config";
 import { createStoreBundle, finishStoreBundle, type StoreHtmlReportOptions } from "../artifacts";
 import type { S3CommandContext } from "./context";
@@ -16,7 +16,7 @@ import { groupS3Observations, type S3Diagnosis } from "./model";
 import { makeS3Probes } from "./probe";
 import { buildS3HtmlReport, buildS3Summary } from "./render";
 
-const S3_OUTCOMES: readonly OutcomeDecl[] = [
+const S3_EVIDENCE: readonly EvidenceSpec[] = [
   { id: "runtime-config", title: "从 Service Pod 解析 S3 配置（凭据已移除）", risk: "observe" },
   { id: "access-preparation", title: "准备 S3 本机访问通道", risk: "observe" },
   { id: "provider-detection", title: "识别 S3 Provider 能力", risk: "observe" },
@@ -26,7 +26,6 @@ const S3_OUTCOMES: readonly OutcomeDecl[] = [
   { id: "object-inventory", title: "S3 对象前缀、大小与时间画像", risk: "observe" },
   { id: "provider-health", title: "对象存储 provider 健康检查", risk: "observe" },
   { id: "capacity", title: "对象存储物理容量", risk: "observe" },
-  { id: "findings", title: "S3 健康与容量判读", risk: "observe" },
 ];
 
 export async function runStoreS3(
@@ -35,7 +34,7 @@ export async function runStoreS3(
   executor: Executor,
 ): Promise<CommandResult<void>> {
   const capability = config.capability as ServiceS3DataSource;
-  const state = createStoreBundle("s3", config.output, config.outputFormat, S3_OUTCOMES, commandContext);
+  const state = createStoreBundle("s3", config.output, config.outputFormat, S3_EVIDENCE, commandContext);
   const log = (line: string) => useLogger().info(`${line}`);
   const ctx: S3CommandContext = {
     command: commandContext,
@@ -98,18 +97,18 @@ export async function runStoreS3(
     return finish(1, `# S3 Store 诊断失败\n\n${reason}\n`);
   }
 
-  state.bundle.fill("findings", {
-    status: "ok",
+  state.bundle.addStep({
+    id: "findings", title: "S3 健康与容量判读", risk: "observe", status: "ok",
     output: `${JSON.stringify(diagnosis.findings, null, 2)}\n`,
     ext: "json",
   });
   const observations = groupS3Observations(diagnosis.evidence.observations);
-  const outcome = evaluateCollectOutcome(state.bundle.getOutcomes().filter(item => item.id !== "findings").map(item => item.status));
+  const status = aggregateEvidence(state.bundle.getItems());
   return finish(
-    outcome.exitCode,
+    status === CommandStatus.Failed ? 1 : 0,
     buildS3Summary(config, facts, observations, diagnosis.findings),
     buildS3HtmlReport(observations),
-    collectCommandOutcome(outcome).status,
+    status,
   );
 }
 

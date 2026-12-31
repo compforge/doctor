@@ -8,9 +8,9 @@ import { DEFAULT_LOG_CAPTURE_POLICY } from "../../../command/log-policy";
 import { borrowServiceClient } from "../../../datasource/client";
 import { logKeys, serviceLogKeys, type LogKey } from "../correlation";
 import type { LogCommandContext, LogProbeConfig, SourceLogObservation } from "../model";
-import { captureRecords, unavailable } from "./capture";
+import { captureRecords, logEvidenceStatus, unavailable } from "./capture";
 
-type SourceCapture = SourceLogObservation & { rawFilePath?: string };
+type SourceCapture = SourceLogObservation & { rawFilePath?: string; readStarted?: boolean };
 
 /**
  * @spec The resolver owns the binding between one evidenced identity and its private targets.
@@ -68,7 +68,7 @@ async function captureSource(ctx: LogCommandContext, config: LogProbeConfig, exe
         firstMatchMs: verified ? firstMatchMs : undefined };
     }));
   } catch (error) {
-    return [{ sourceId, owner, ...unavailable(error), events: [], durationMs: Date.now() - start }];
+    return [{ sourceId, owner, ...unavailable(error), readStarted: true, events: [], durationMs: Date.now() - start }];
   }
 }
 
@@ -99,10 +99,11 @@ export async function captureServiceSources(ctx: LogCommandContext, config: LogP
     }
     if (captures.length) results.set(service, captures.map(({ rawFilePath, ...item }, index) => {
       const title = [service, item.sourceId, item.targetId].filter(Boolean).join("/");
-      ctx.bundle.addStep({
+      ctx.bundle.record({
         service, id: `logs-source-${service}-${index + 1}`, title, risk: "observe",
-        status: item.captureStatus === "complete" ? "ok" : item.captureStatus,
-        reason: item.reason, durationMs: item.durationMs, reused: item.reused, rawFilePath, ext: "jsonl",
+        status: logEvidenceStatus(item),
+        reason: item.captureStatus === "complete" ? undefined : item.reason || item.captureStatus,
+        durationMs: item.durationMs, reused: item.reused, rawFilePath, ext: "jsonl",
       });
       return item;
     }));

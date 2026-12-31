@@ -59,8 +59,8 @@ function finish(
   input: PySpyCollectInput,
   result: PySpyRecoveryFacts,
 ): PySpyRecoveryFacts {
-  input.bundle.fill("py-spy-dump", result.captured
-    ? { status: "ok" }
+  input.bundle.record("py-spy-dump", result.captured
+    ? { status: "collected" }
     : { status: "unavailable", reason: result.reason ?? "py-spy 线程栈未采集到" });
   if (result.reason) input.notes.push(`py-spy: ${result.reason}`);
   return result;

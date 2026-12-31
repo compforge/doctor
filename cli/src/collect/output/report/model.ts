@@ -80,6 +80,7 @@ export interface HtmlReportOptions {
 }
 
 export interface CollectionRecord {
+  items?: readonly import("../../evidence").EvidenceItem[];
   doctor_version?: string;
   target?: Record<string, unknown>;
   files?: Readonly<Record<string, string>>;

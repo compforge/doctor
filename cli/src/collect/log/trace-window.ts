@@ -10,7 +10,7 @@ export function traceLogWindows(output: TraceOutput | undefined): TraceLogWindow
     for (const artifact of item.artifacts) {
       try {
         const snapshot = readTraceSnapshot(artifact.path);
-        if (snapshot.collection.scope !== "trace" || !snapshot.collection.complete || !snapshot.spans.length) continue;
+        if (snapshot.collection.scope !== "trace" || snapshot.collection.coverage.status !== "complete" || !snapshot.spans.length) continue;
         if (!item.traceIds.includes(snapshot.trace_id)) continue;
         const valid = snapshot.spans.every(span => Number.isFinite(span.start_ms)
           && Number.isFinite(span.dur_ms) && span.dur_ms >= 0 && Number.isFinite(span.start_ms + span.dur_ms));
