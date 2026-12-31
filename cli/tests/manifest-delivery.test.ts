@@ -28,7 +28,7 @@ for (const status of [CommandStatus.Ok, CommandStatus.Partial, CommandStatus.Fai
   test(`manifest retains private evidence and exact ${status} status without rendering`, async () => {
     const source = join(root(), "source");
     const bundle = new EvidenceBundle(source);
-    bundle.addStep({ id: "missing", title: "Unavailable Pod", status: "unavailable", risk: "observe", reason: "permission denied" });
+    bundle.record({ id: "missing", title: "Unavailable Pod", status: "unavailable", risk: "observe", reason: "permission denied" });
     bundle.addStep({ id: "limited", title: "Limited raw", status: "ok", risk: "observe", output: "x".repeat(600_000) });
     bundle.writeCollection({ doctorVersion: "test", target: { namespace: "test", services: ["api"] }, inspectionFacts: {}, params: {}, startedAt: "now", finishedAt: "now" });
     writeFileSync(join(source, "diagnosis.json"), JSON.stringify({ coverage: [{ status: "insufficient" }] }));

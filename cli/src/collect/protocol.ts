@@ -1,10 +1,8 @@
+import type { EvidenceResult } from "@compforge/doctor-plugin";
 import type { EvidenceGapFinding } from "./evidence-gaps";
 export type FindingSeverity = "info" | "warning" | "critical";
 export type FindingConfidence = "low" | "medium" | "high";
 export type EvidenceRole = "supporting" | "contradicting" | "context";
-
-/** Inspect 产出的单个 Fact 是否取得；不是目标能力或 Worksheet 的执行状态。 */
-export type FactStatus = "collected" | "unavailable" | "failed";
 
 /** Stable implementation identity for persisted Evidence; target identity belongs in the payload. */
 export type EvidenceProducer =
@@ -28,9 +26,8 @@ export interface EvidenceSchemaMeta<Kind extends string = string> {
  * `failed`。后两者必须携带原因，Probe/Detector 不再靠缺字段猜测为什么没有事实。
  */
 export type Fact<Value extends object, Kind extends string = string> = EvidenceSchemaMeta<Kind> & (
-  | ({ status: "collected" } & Value)
-  | { status: "unavailable"; reason: string }
-  | { status: "failed"; reason: string }
+  | (Extract<EvidenceResult, { status: "collected" }> & Value)
+  | Extract<EvidenceResult, { status: "unavailable" | "failed" }>
 );
 
 export type CollectedFact<

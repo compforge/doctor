@@ -269,7 +269,7 @@ describe("collectCpu", () => {
     expect(logs.join("\n")).toContain("内存 75.0%");
     expect(exec.execCalls.some((command) => command.includes("dump"))).toBe(false);
     const manifest = JSON.parse(readFileSync(join(dir, "collection.json"), "utf-8"));
-    const pySpy = manifest.steps.find((step: any) => step.id === "py-spy-dump");
+    const pySpy = manifest.items.find((step: any) => step.id === "py-spy-dump");
     expect(pySpy).toMatchObject({ status: "unavailable" });
   });
 

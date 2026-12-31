@@ -31,7 +31,7 @@ function capabilityEvaluation(capability: "health" | "bucketUsage" | "driveCapac
 }
 
 function unavailable(outcome: string) {
-  return (ctx: S3CommandContext, reason: string) => ctx.bundle.fill(outcome, { status: "unavailable", reason });
+  return (ctx: S3CommandContext, reason: string) => ctx.bundle.record(outcome, { status: "unavailable", reason });
 }
 
 function errorReason(error: unknown): string {
@@ -87,15 +87,15 @@ const BUCKET_ACCESS_PROBE: S3Probe = {
         discovery,
         discoveryReason,
       };
-      ctx.bundle.fill("bucket-access", {
-        status: "ok",
+      ctx.bundle.record("bucket-access", {
+        status: "collected",
         reason: discoveryReason,
         output: `${JSON.stringify(observation, null, 2)}\n`,
         ext: "json",
       });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("bucket-access", { status: "failed", reason: errorReason(error) });
+      ctx.bundle.record("bucket-access", { status: "failed", reason: errorReason(error) });
       return [];
     }
   },
@@ -171,10 +171,10 @@ const INVENTORY_PROBE: S3Probe = {
         discoveredBuckets: buckets.length,
         scannedBuckets: inventories.length,
       };
-      ctx.bundle.fill("object-inventory", { status: "ok", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
+      ctx.bundle.record("object-inventory", { status: "collected", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("object-inventory", { status: "failed", reason: errorReason(error) });
+      ctx.bundle.record("object-inventory", { status: "failed", reason: errorReason(error) });
       return [];
     }
   },
@@ -200,7 +200,7 @@ const PROVIDER_HEALTH_PROBE: S3Probe = {
       providerDisplayName: provider.displayName,
       endpoints: health.endpoints,
     };
-    ctx.bundle.fill("provider-health", { status: "ok", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
+    ctx.bundle.record("provider-health", { status: "collected", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
     return [observation];
   },
 };
@@ -228,10 +228,10 @@ const BUCKET_USAGE_PROBE: S3Probe = {
         metricsEndpoint: usage.endpoint,
         buckets: usage.buckets,
       };
-      ctx.bundle.fill("bucket-usage", { status: "ok", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
+      ctx.bundle.record("bucket-usage", { status: "collected", output: `${JSON.stringify(observation, null, 2)}\n`, ext: "json" });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("bucket-usage", { status: "unavailable", reason: errorReason(error) });
+      ctx.bundle.record("bucket-usage", { status: "failed", reason: errorReason(error) });
       return [];
     }
   },
@@ -261,14 +261,14 @@ const DRIVE_CAPACITY_PROBE: S3Probe = {
         maximumRawUsagePercent: capacity.maximumRawUsagePercent,
         drives: capacity.drives,
       };
-      ctx.bundle.fill("drive-capacity", {
-        status: "ok",
+      ctx.bundle.record("drive-capacity", {
+        status: "collected",
         output: `${JSON.stringify(observation, null, 2)}\n`,
         ext: "json",
       });
       return [observation];
     } catch (error) {
-      ctx.bundle.fill("drive-capacity", { status: "unavailable", reason: errorReason(error) });
+      ctx.bundle.record("drive-capacity", { status: "failed", reason: errorReason(error) });
       return [];
     }
   },
@@ -286,8 +286,8 @@ const CAPACITY_PROBE: S3Probe = {
       kubernetes: ctx.config.collect.kubernetes,
     });
     recordCapacityCaptures(ctx, result.captures);
-    ctx.bundle.fill("capacity", {
-      status: result.status === "collected" ? "ok" : result.status,
+    ctx.bundle.record("capacity", {
+      status: result.status,
       reason: result.status === "collected" ? undefined : result.reason,
       output: result.status === "collected" ? `${JSON.stringify(result.capacity, null, 2)}\n` : undefined,
       ext: result.status === "collected" ? "json" : undefined,

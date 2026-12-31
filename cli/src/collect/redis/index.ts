@@ -1,4 +1,4 @@
-import { commandOutcome, type CommandResult, type CommandStatus } from "../../command";
+import { commandOutcome, type CommandResult, CommandStatus } from "../../command";
 import type { ServiceCatalog } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import type { RedisAccessApi } from "@compforge/harness-toolbox/kv/redis";
@@ -11,8 +11,8 @@ import type { CommandContext } from "../../command";
 
 import { useLogger } from "../../terminal/log";
 import { runCollect } from "../engine";
-import { EvidenceBundle, type OutcomeDecl } from "../evidence";
-import { collectCommandOutcome, evaluateCollectOutcome } from "../outcome";
+import { EvidenceBundle, type EvidenceSpec } from "../evidence";
+import { aggregateEvidence } from "../outcome";
 import { resolveArchivePath, resolveDefaultReportPaths } from "../output/archive";
 import { recordFailureBundle } from "../output/failure-bundle";
 import { htmlPieCharts, htmlPieChartSection, type HtmlPieChart } from "../output/html";
@@ -98,17 +98,8 @@ export function resolveRedisOutputPath(
   return output.toLowerCase().endsWith(".md") ? output : `${output}.md`;
 }
 
-/**
- * 本次采集打算拿到的证据（检验项）。目标、能力、基础 Probe、自适应 keyStats 与压力 Probe
- * 层层递进，最后才基于本轮实际取得的 Observation 判读结论。
- *
- * 预印在这里，是为了让"没做"和"没记"长得不一样：以前 capability 不可用时
- * redis-probe 与 redis-findings 整个不进 manifest——核心那份证据连"为什么没有"
- * 都查不到，只有 summary.md（给人看）写了一句。
- *
- * quick 模式未选择的扫描结果由 Probe 标记 unnecessary，不影响命令完成状态。
- */
-const REDIS_OUTCOMES: readonly OutcomeDecl[] = [
+/** @spec Quick mode marks unselected scans unnecessary. Missing prerequisites leave a reason on each affected probe. */
+const REDIS_EVIDENCE: readonly EvidenceSpec[] = [
   { id: "resolve-target", title: "解析 Redis 目标（已移除凭据）", risk: "observe" },
   { id: "access-preparation", title: "准备 Redis 本机访问通道", risk: "observe" },
   { id: "capability", title: "Redis TS 客户端连通性检查", risk: "observe" },
@@ -116,7 +107,6 @@ const REDIS_OUTCOMES: readonly OutcomeDecl[] = [
   { id: "redis-key-stats", title: "Redis master keyStats 深度探测", risk: "observe" },
   { id: "redis-pressure-1s", title: "Redis 1 秒 eviction / OOM 观察", risk: "observe" },
   { id: "redis-pressure-10s", title: "Redis 10 秒 eviction / OOM 观察", risk: "observe" },
-  { id: "redis-findings", title: "Redis 确定性规则判读", risk: "observe" },
 ];
 
 /**
@@ -166,7 +156,7 @@ export async function runCollectRedis(
   if (keyStats) useLogger("collect").info("Redis keyStats: 强制检查所有 master");
   const staging = join(mkdtempSync(join(tmpdir(), "doctor-redis-")), bundleName);
   commandContext.artifacts.add({ command: "redis", path: staging });
-  const bundle = new EvidenceBundle(staging, REDIS_OUTCOMES);
+  const bundle = new EvidenceBundle(staging, REDIS_EVIDENCE);
   const startedAt = new Date().toISOString();
   const ctx: RedisCommandContext = {
     command: commandContext,
@@ -250,17 +240,17 @@ export async function runCollectRedis(
     ctx.redisTarget = confirmed.target;
     const sanitized = sanitizeRedisTarget(config, confirmed.targetFact);
     ctx.log(`[collect] Redis endpoint: ${sanitized.endpoint}（${confirmed.target.endpointSource}）`);
-    bundle.fill("resolve-target", {
-      status: "ok",
+    bundle.record("resolve-target", {
+      status: "collected",
       output: `${JSON.stringify(sanitized, null, 2)}\n`,
       ext: "json",
     });
     const prepared = await prepareRedisAccess(executor, config, confirmed.target, injectedAccess);
     ctx.redisAccess = prepared.access;
     ctx.closePreparation = prepared.close;
-    bundle.fill("access-preparation", prepared.access
+    bundle.record("access-preparation", prepared.access
       ? {
-          status: "ok",
+          status: "collected",
           output: `${JSON.stringify({
             forwards: prepared.forwards.map((forward) => forward.command),
           }, null, 2)}\n`,
@@ -268,12 +258,12 @@ export async function runCollectRedis(
         }
       : { status: "unavailable", reason: prepared.reason ?? "Redis 采集准备失败" });
   } else {
-    bundle.fill("resolve-target", {
+    bundle.record("resolve-target", {
       status: confirmed.targetFact.status === "unavailable" ? "unavailable" : "failed",
       reason: confirmed.reason ?? "Redis 目标未确认",
       command: confirmed.command,
     });
-    bundle.fill("access-preparation", {
+    bundle.record("access-preparation", {
       status: "unavailable",
       reason: confirmed.reason ?? "Redis 目标未确认",
     });
@@ -313,8 +303,8 @@ export async function runCollectRedis(
       return finish(sanitizedTarget, 130);
     }
     const diagnosis = execution.diagnosis;
-    bundle.fill("redis-findings", {
-      status: "ok",
+    bundle.addStep({
+      id: "redis-findings", title: "Redis 确定性规则判读", risk: "observe", status: "ok",
       output: `${JSON.stringify(diagnosis.findings, null, 2)}\n`,
       ext: "json",
     });
@@ -326,10 +316,10 @@ export async function runCollectRedis(
     prefixKeyPieCharts = buildRedisPrefixKeyPieCharts(diagnosis);
     prefixMemoryPieCharts = buildRedisPrefixMemoryPieCharts(diagnosis);
     ttlPieCharts = buildRedisTtlPieCharts(diagnosis);
-    const outcome = evaluateCollectOutcome(bundle.getOutcomes().filter(item => !item.id.endsWith("findings")).map(item => item.status));
-    if (outcome.evidence === "partial") {
+    const status = aggregateEvidence(bundle.getItems());
+    if (status === CommandStatus.Partial) {
       useLogger("collect").warn("部分完成：报告中已标明缺失证据。");
-    } else if (outcome.evidence === "missing") {
+    } else if (status === CommandStatus.Failed) {
       useLogger("collect").error("未形成可用诊断证据。");
     } else {
       useLogger("collect").success("完成。");
@@ -339,13 +329,12 @@ export async function runCollectRedis(
       && confirmed.targetFact.status === "unavailable";
     return finish(
       { ...sanitizedTarget, service: config.service, store: config.store?.id },
-      disabledCatalogStore ? 0 : outcome.exitCode,
-      disabledCatalogStore ? undefined : collectCommandOutcome(outcome).status,
+      disabledCatalogStore ? 0 : status === CommandStatus.Failed ? 1 : 0,
+      disabledCatalogStore ? undefined : status,
     );
   } catch (err) {
     reportError(err, { context: "doctor store/redis/runCollect" });
     const reason = err instanceof Error ? err.message : String(err);
-    // 探针或判读挂了 → 剩下的格子（redis-probe 若还没填 / redis-findings）一并交代
     bundle.settle(reason);
     bundle.writeSummary(`# Redis 诊断失败\n\n${reason}\n`);
     return finish(sanitizedTarget, 1);

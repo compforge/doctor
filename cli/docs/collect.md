@@ -15,9 +15,8 @@ Diagnosis 只包含 `evidence` 和 `findings`，没有独立的 Coverage、RuleO
 不为每个规则或诊断目标生成成功/不适用记录。历史归档中的 coverage 字段不参与新报告或状态推导，
 仍按原有 execution、Facts、Observations 和 Findings 读取。
 
-Evidence Bundle 同时保存原始输出、步骤和结构化状态。固定证据面使用 Worksheet 预声明 Outcome，
-每格只填一次；完整取得记为 `ok`，部分取得记为 `partial`，访问失败、前置不可用和已证明无需取得分别
-记为 `failed / unavailable / unnecessary`。收尾仍未填的格子必须 settle 为明确缺失原因。
+Evidence Bundle 在 `collection.json` 中分别保存最终[证据采集结果](commands/collect.md#证据采集结果)
+和操作步骤。固定证据通过 `EvidenceSpec` 预声明，动态发现的证据在取得结果时记录。
 
 ### 请求证据与窗口观测
 
@@ -185,8 +184,7 @@ Inspect 将最终采集项归约为 `collection.json` 的 `evidence`。全部满
 采集记录判断执行是否完成，读取 Findings 判断已有证据说明了什么；不从 Finding 数量、严重度或
 业务记录行数反推执行状态。
 
-固定采集结果复用 EvidenceBundle 中声明的 Outcome；中间失败后由后续策略成功取得相同证据时，
-最终 Outcome 为成功，中间失败保留在步骤记录中。Workload Probe 返回 `{ value, status, reason? }`，
+后续策略成功取得相同证据时，最终结果为 `collected`，中间失败保留在步骤记录中。Workload Probe 返回 `{ value, status, reason? }`，
 `status` 为 `ok / partial / unavailable`，后两者必须说明原因。Core 保存 Value 与状态，不解析 Plugin
 私有 payload 来猜测是否完整；Codec 只负责数据持久化与恢复。Core 继续通过既有 `Service.workloads`
 发现 `WorkloadInstance`，逐实例调用 Probe。

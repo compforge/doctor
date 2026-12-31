@@ -89,7 +89,7 @@ export function makeHttpRequestProbe(
       return PROBE_RUNNABLE;
     },
     onUnavailable: (ctx, reason) => {
-      ctx.bundle.fill(id, { status: "unavailable", reason });
+      ctx.bundle.record(id, { status: "unavailable", reason });
     },
     run: async (ctx, _facts, config) => {
       await enterRound(ctx, round, config.intervalMs);
@@ -125,11 +125,11 @@ export function makeHttpRequestProbe(
         `${JSON.stringify(serializeHttpAttempt(observation), null, 2)}\n`,
         { mode: 0o600 },
       );
-      ctx.bundle.fill(id, {
-        status: capture.response.captureComplete ? "ok" : "failed",
+      ctx.bundle.record(id, {
+        status: capture.response.captureComplete ? "collected" : "failed",
         reason: capture.response.captureComplete
           ? undefined
-          : capture.response.error ?? capture.response.terminationReason,
+          : capture.response.error || capture.response.terminationReason || "HTTP 响应采集未完成",
         durationMs: capture.response.durationMs,
       });
       return [observation];

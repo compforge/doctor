@@ -81,7 +81,7 @@ const dbServiceCommand = defineCommand<DbInput, void, PreparedDb>({
       }
       for (const failure of resolved.failures) {
         targets.push({ id: failure.id, dataSources: [{ id: failure.id, description: failure.description }], error: failure.reason });
-        bundle.addStep({ id: `target-${resolved.failures.indexOf(failure)}`, title: `解析 DB ${failure.id}`, risk: "observe", status: "failed", reason: failure.reason });
+        bundle.record({ id: `target-${resolved.failures.indexOf(failure)}`, title: `解析 DB ${failure.id}`, risk: "observe", status: "failed", reason: failure.reason });
       }
       discovery = await discoverDatabases(request, resolved.providers);
       for (const [index, item] of discovery.entries()) {
@@ -90,10 +90,10 @@ const dbServiceCommand = defineCommand<DbInput, void, PreparedDb>({
         // Structured JSON must remain valid; the query has already applied its row/byte bounds.
         const path = join(directory, `discovery-${index}.json`);
         writeFileSync(path, JSON.stringify(record, null, 2), { mode: 0o600 });
-        bundle.addStep({
+        bundle.record({
           id: `discovery-${index}`, title: `发现 DB ${item.provider.id}`, risk: "observe",
-          status: item.error ? "failed" : item.result?.truncated ? "partial" : "ok",
-          reason: item.error ?? item.result?.truncation, rawFilePath: path, ext: "json"
+          status: item.error ? "failed" : item.result?.truncated ? "partial" : "collected",
+          reason: item.error ?? item.result?.truncation ?? (item.result?.truncated ? "数据库发现结果已截断" : undefined), rawFilePath: path, ext: "json"
         });
       }
       const incomplete = resolved.failures.length > 0 || discovery.some(item => item.error || item.result?.truncated);
@@ -106,7 +106,7 @@ const dbServiceCommand = defineCommand<DbInput, void, PreparedDb>({
         const before = Date.now();
         const requestPath = join(directory, "query-request.json");
         writeFileSync(requestPath, JSON.stringify({ sql, values: request.values }, null, 2), { mode: 0o600 });
-        bundle.addStep({ id: "query-input", title: "查询输入（可能含敏感业务值）", risk: "observe", status: "ok", rawFilePath: requestPath, ext: "json" });
+        bundle.record({ id: "query-input", title: "查询输入（可能含敏感业务值）", risk: "observe", status: "collected", rawFilePath: requestPath, ext: "json" });
         try {
           context.signal.throwIfAborted();
           queryAttempted = true;
@@ -115,15 +115,15 @@ const dbServiceCommand = defineCommand<DbInput, void, PreparedDb>({
           const record = { ...selection, ...result, durationMs: Date.now() - before };
           const path = join(directory, "query.json");
           writeFileSync(path, JSON.stringify(record, null, 2), { mode: 0o600 });
-          bundle.addStep({
-            id: "query", title: "执行有界只读 SQL", risk: "observe", status: result.truncated ? "partial" : "ok",
-            reason: result.truncation, durationMs: Date.now() - before, rawFilePath: path, ext: "json"
+          bundle.record({
+            id: "query", title: "执行有界只读 SQL", risk: "observe", status: result.truncated ? "partial" : "collected",
+            reason: result.truncation ?? (result.truncated ? "查询结果已截断" : undefined), durationMs: Date.now() - before, rawFilePath: path, ext: "json"
           });
           results.push(record);
           if (result.truncated) status = CommandStatus.Partial;
         } catch (error) {
           const failure = databaseFailure(error);
-          bundle.addStep({ id: "query", title: "执行有界只读 SQL", risk: "observe", status: "failed", reason: failure, durationMs: Date.now() - before });
+          bundle.record({ id: "query", title: "执行有界只读 SQL", risk: "observe", status: "failed", reason: failure, durationMs: Date.now() - before });
           throw new Error(failure);
         }
       } else if (incomplete) {

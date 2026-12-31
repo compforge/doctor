@@ -213,6 +213,9 @@ export async function runCollectMemory(
   }
   progressLine.interrupt();
 
+  bundle.record({ id: "heap", title: "Python 对象堆",
+    status: result.code === 0 ? "collected" : result.code === 130 ? "unavailable" : "failed",
+    reason: result.reason || result.reasons?.join("；") || "未取得对象堆" });
   if (result.code === 0) {
     if (opts.cleanupRemote && result.strategy && result.pid) {
       const executionContainer = result.strategy === "target-container"

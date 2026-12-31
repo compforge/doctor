@@ -1,17 +1,15 @@
 // Evidence Bundle：一次采集的完整产物目录。
-//   <dir>/collection.json 身份/参数/时间窗/每步状态——由最终 manifest 索引
+//   <dir>/collection.json 身份/参数/时间窗/证据结果/每步状态——由最终 manifest 索引
 //   <dir>/raw/facts.json  结构化 Facts；collection 只索引，不内嵌
 //   <dir>/raw/NN-<id>.*   每步原始 stdout（stderr 非空时并入，带分隔标记）
 //   <dir>/summary.md      规则层事实摘要——给人看
 // 原则：失败步骤也留上下文；原始证据与结论分开（分析产物后续单独落 analysis.md，不覆盖事实）。
-import type { CollectEvidenceStatus } from "./outcome";
+import type { EvidenceResult, EvidenceStatus } from "@compforge/doctor-plugin";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { OperationRisk } from "../command/approval";
 
-export type StepStatus = "ok" | "partial" | "failed" | "skipped" | "unavailable";
-export type OutcomeStatus = "ok" | "partial" | "failed" | "unavailable" | "unnecessary";
-export type EvidenceStatus = StepStatus | OutcomeStatus;
+export type StepStatus = "ok" | "failed" | "skipped";
 
 // risk 表示该步骤实际执行到的最高副作用等级，而不是命令类别猜测。
 export type StepRisk = OperationRisk;
@@ -22,7 +20,7 @@ export interface StepInput {
   title: string;
   risk: StepRisk;
   status: StepStatus;
-  /** partial/failed/skipped/unavailable 时的原因（降级原因也算证据） */
+  /** 失败、跳过或降级的原因。 */
   reason?: string;
   reasonCode?: string;
   sourceCode?: string | number;
@@ -46,8 +44,7 @@ export interface StepRecord {
   id: string;
   title: string;
   risk: StepRisk;
-  status: EvidenceStatus;
-  evidence?: CollectEvidenceStatus;
+  status: StepStatus;
   reason?: string;
   reason_code?: string;
   source_code?: string | number;
@@ -63,39 +60,25 @@ export interface StepRecord {
   truncation?: { reason: "raw_byte_limit"; original_bytes: number; limit_bytes: number };
 }
 
-/**
- * 检验项：本次采集打算拿到的一份证据。构造期预印，执行期恰好填一次终态，
- * 收尾时仍空着的自动落 unavailable——"没做"和"没记"因此不可能长得一样。
- *
- * 与工序（走 addStep 追加，如 py-spy-install、approval-*）的区别是**行的类型**，
- * 不是每处都要判断的 status：检验项缺席 = unavailable（需要但没拿到），上游证据
- * 已足够时 = unnecessary；工序缺席 = skipped（这步没走）。
- */
-export interface OutcomeDecl {
+export interface EvidenceSpec {
   service?: string;
   id: string;
   title: string;
-  risk: StepRisk;
+  risk?: StepRisk;
 }
 
-/**
- * 检验项有五种终态：完整拿到 / 部分拿到 / 试了但坏了 / 需要但没拿到 / 已证明无需取得。
- * **没有 skipped**——"我们选择不做"是工序的语义；对一份证据而言，选择不做的结果
- * 要么是 unavailable，要么是由上游证据支持的 unnecessary。
- */
-/** 填格子时调用方提供的部分；id/title/risk 来自声明，不重复给也不允许改。 */
-export type OutcomeFill =
-  & Omit<StepInput, "id" | "title" | "risk" | "status">
-  & { status: OutcomeStatus };
+export type EvidenceItem = Omit<EvidenceSpec, "risk"> & EvidenceResult;
 
-/** settle 兜底时的 reason。用户大量看到它就说明 doctor 有记账漏洞，不是环境问题。 */
-export const OUTCOME_UNREACHED_REASON = "采集流程未到达该步骤（doctor 未记录原因）";
+// A probe may produce an operation log together with its result. Only the result enters aggregation.
+type ProbeDetails = Omit<StepInput, keyof EvidenceSpec | "risk" | "status"> & { stepStatus?: StepStatus };
+type Capture = ProbeDetails & { status: EvidenceStatus; errorKind?: string; errorCode?: string | number };
+
+export const EVIDENCE_UNREACHED_REASON = "采集流程未到达该步骤（doctor 未记录原因）";
 
 export interface CollectionMeta {
   /** Domain evidence entrypoints, relative to this artifact directory. */
   files?: Readonly<Record<string, string>>;
   doctorVersion: string;
-  evidence?: CollectEvidenceStatus;
   kubectlVersion?: string;
   target: Record<string, unknown>;
   /** Command 选入 Evidence 的可持久化、已脱敏领域 Facts；与 Probe Observations 分开存放。 */
@@ -121,32 +104,21 @@ export function truncateRaw(text: string, cap: number = RAW_CAP_BYTES, headKeep:
 export class EvidenceBundle {
   readonly dir: string;
   private readonly steps: StepRecord[] = [];
-  private readonly pending = new Map<string, OutcomeDecl>();
-  private readonly filled = new Set<string>();
+  private readonly pendingSpecs = new Map<string, EvidenceSpec>();
+  private readonly items = new Map<string, EvidenceItem>();
   private seq = 0;
 
-  /**
-   * outcomes 省略时退化成纯追加模式，适合运行时才发现证据 id 的即时查询。
-   * 声明了就多两条保证：格子只填一次（fill）、收尾不留空格（settle）。
-   */
-  constructor(dir: string, outcomes: readonly OutcomeDecl[] = []) {
+  constructor(dir: string, specs: readonly EvidenceSpec[] = []) {
     this.dir = dir;
     mkdirSync(join(dir, "raw"), { recursive: true });
-    for (const outcome of outcomes) this.pending.set(outcome.id, outcome);
-  }
-
-  /** 工序流水：执行期追加，同一次采集可以有 0..n 条。 */
-  addStep(input: StepInput): StepRecord {
-    return this.record(input);
-  }
-
-  /** @spec A required item that was skipped remains missing; optional steps have no evidence obligation. */
-  addResult(input: StepInput): StepRecord {
-    return this.record(input, input.status === "ok" ? "complete" : input.status === "partial" ? "partial" : "missing");
+    for (const spec of specs) {
+      if (this.pendingSpecs.has(spec.id)) throw new Error("重复声明证据 " + spec.id);
+      this.pendingSpecs.set(spec.id, spec);
+    }
   }
 
   /** @spec Step IDs remain unchanged in evidence; raw filenames are single safe path components. */
-  private record(input: Omit<StepInput, "status"> & { status: EvidenceStatus }, evidence?: CollectEvidenceStatus): StepRecord {
+  addStep(input: StepInput): StepRecord {
     this.seq += 1;
     const record: StepRecord = {
       id: input.id,
@@ -155,7 +127,6 @@ export class EvidenceBundle {
       risk: input.risk,
       status: input.status,
       reason: input.reason,
-      evidence,
       reason_code: input.reasonCode,
       source_code: input.sourceCode,
       command: input.command,
@@ -182,58 +153,51 @@ export class EvidenceBundle {
     return record;
   }
 
-  /**
-   * 填一个检验项的终态。记录按**执行顺序**进 steps（不是声明顺序），所以 collection
-   * 仍是一条时间线；预印只体现在"漏填会被 settle 抓住"，不体现在数组位置。
-   *
-   * 重复填 / 填未声明的格子都 throw：这是编程错误，不是环境问题。采集的"单点失败
-   * 不丢整次"针对的是探针失败、权限不足这类现实，不包括 doctor 自己记错账——
-   * 一份自相矛盾的证据包比没有更糟。经 py-spy 阶梯重构后每个格子只有一处 fill，
-   * 这个 throw 是防回归的网，正常不该响。
+  /** @spec Retries may append steps. Each requested item has exactly one final result.
+   * @link cli/docs/commands/collect.md
    */
-  fill(id: string, result: OutcomeFill): StepRecord {
-    const decl = this.pending.get(id);
-    if (!decl) {
-      throw new Error(
-        this.filled.has(id)
-          ? `Evidence 检验项 '${id}' 被填了两次——一次采集内每格只能有一个终态`
-          : `Evidence 检验项 '${id}' 未声明——检查构造 EvidenceBundle 时传入的清单`,
-      );
+  record(item: EvidenceSpec & Capture): void;
+  record(id: string, result: Capture): void;
+  record(input: string | (EvidenceSpec & Capture), result?: Capture): void {
+    const id = typeof input === "string" ? input : input.id;
+    if (this.items.has(id)) throw new Error(`Evidence 检验项 '${id}' 被填了两次`);
+    const spec = typeof input === "string" ? this.pendingSpecs.get(id) : input;
+    if (!spec) throw new Error(`Evidence 检验项 '${id}' 未声明`);
+    const value = typeof input === "string" ? result! : input;
+    const { service, title, risk } = spec;
+    const { status, reason } = value;
+    if (status !== "collected" && status !== "not_found" && !reason?.trim()) {
+      throw new Error(`Evidence '${id}' requires a reason for ${status}`);
     }
-    this.pending.delete(id);
-    this.filled.add(id);
-    return this.record({ ...decl, ...result });
+    if (risk) {
+      const stepStatus = value.stepStatus ?? (status === "failed" ? "failed"
+        : status === "unavailable" || status === "unnecessary" ? "skipped" : "ok");
+      this.addStep({ ...value, id, title, service, risk, status: stepStatus });
+    }
+    const identity = { id, service, title };
+    if (status === "failed") {
+      this.items.set(id, { ...identity, status, reason: reason!,
+        errorKind: value.errorKind ?? value.reasonCode, errorCode: value.errorCode ?? value.sourceCode });
+    } else if (status === "collected" || status === "not_found") {
+      this.items.set(id, { ...identity, status });
+    } else {
+      this.items.set(id, { ...identity, status, reason: reason! });
+    }
+    this.pendingSpecs.delete(id);
   }
 
-  /**
-   * 把仍空着的检验项落成 unavailable。两种用法：
-   *   settle(reason)       —— 单子上剩下的全因这个原因没戏了（如"无 pods/exec 权限"）
-   *   settle(reason, ids)  —— 只判这几项死刑（如 pid 定位失败只杀依赖 pid 的项，
-   *                           不牵连 metrics / python-heap 这些不需要 pid 的）
-   * 已填过的 id 直接跳过，所以调用方不必先判断填没填。
-   *
-   * 这里**不** throw：走到兜底说明 doctor 没记住原因，但如实记下"这份证据没拿到"
-   * 仍然比让它从 collection 里消失强。
-   */
-  settle(reason: string = OUTCOME_UNREACHED_REASON, ids?: readonly string[]): void {
-    for (const id of ids ?? [...this.pending.keys()]) {
-      const decl = this.pending.get(id);
-      if (!decl) continue;
-      this.pending.delete(id);
-      this.filled.add(id);
-      this.addStep({
-        ...decl,
-        status: "unavailable",
-        reason,
-      });
+  settle(reason: string = EVIDENCE_UNREACHED_REASON, ids?: readonly string[]): void {
+    for (const id of ids ?? this.pendingSpecs.keys()) {
+      const spec = this.pendingSpecs.get(id);
+      if (spec) this.record({ id, title: spec.title, service: spec.service, status: "unavailable", reason });
     }
   }
 
-  /** Declared final acquisition results exclude intermediate attempts and recovered fallbacks. */
-  getOutcomes(): readonly StepRecord[] {
+  getItems(): readonly EvidenceItem[] {
     return [
-      ...this.steps.filter(step => this.filled.has(step.id)),
-      ...[...this.pending.values()].map(decl => ({ ...decl, status: "unavailable" as const, reason: OUTCOME_UNREACHED_REASON })),
+      ...this.items.values(),
+      ...[...this.pendingSpecs.values()].map(({ id, service, title }) =>
+        ({ id, service, title, status: "unavailable" as const, reason: EVIDENCE_UNREACHED_REASON })),
     ];
   }
 
@@ -242,15 +206,13 @@ export class EvidenceBundle {
   }
 
   writeCollection(meta: CollectionMeta): void {
-    // 写盘前兜底收尾。放这里而不是靠调用方记得调 settle()——理由跟整个 worksheet 一样：
-    // 凡是"要记得做"的记账，早晚会忘。
     this.settle();
     // Facts have already passed collection budgets; text truncation would corrupt their JSON.
     const factsFile = "raw/facts.json";
     writeFileSync(join(this.dir, factsFile), `${JSON.stringify(meta.inspectionFacts, null, 2)}\n`, "utf-8");
     const collection = {
       files: { ...meta.files, facts: factsFile },
-      evidence: meta.evidence,
+      items: this.getItems(),
       doctor_version: meta.doctorVersion,
       kubectl_version: meta.kubectlVersion,
       target: meta.target,

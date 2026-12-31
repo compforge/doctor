@@ -9,7 +9,7 @@ import { DOCTOR_CLI_VERSION } from "../../app/version";
 import { reportError } from "../../app/error-report";
 import { runCollect } from "../engine";
 import type { Detector } from "../protocol";
-import { EvidenceBundle, type OutcomeDecl, type StepRisk } from "../evidence";
+import { EvidenceBundle, type EvidenceSpec, type StepRisk } from "../evidence";
 import { failReason } from "../../infra/k8s/result";
 import { resolveCpuConfig } from "./config";
 import type { ApprovalDecision } from "../../command/approval";
@@ -61,7 +61,7 @@ export interface CpuCollectResult {
   diagnosis?: CpuDiagnosis;
 }
 
-const CPU_OUTCOMES: readonly OutcomeDecl[] = [
+const CPU_EVIDENCE: readonly EvidenceSpec[] = [
   { id: "platform-facts", title: "容器 OS/kernel/glibc 平台 Facts", risk: "observe" },
   { id: "process-scan", title: "Python 进程扫描 Fact", risk: "observe" },
   { id: "cpu-python-facts", title: "py-spy 运行环境 Facts", risk: "observe" },
@@ -126,7 +126,7 @@ export async function collectCpu(
   const namespace = collect.kubernetes.namespace;
   const { pod: podName, container: configuredContainer } = configuredTarget;
   const startedAt = new Date().toISOString();
-  const bundle = new EvidenceBundle(opts.outputDir, CPU_OUTCOMES);
+  const bundle = new EvidenceBundle(opts.outputDir, CPU_EVIDENCE);
   const approvals = new Map<string, ApprovalDecision>();
   const notes: string[] = [];
   let facts: Readonly<CpuDiagnosisFacts> | undefined;

@@ -96,8 +96,12 @@ Doctor 保存源文件和展开的 `spans.jsonl`。配置插件时复用其分�
 
 在 `analysis.json` 的 `collection.coverage` 中查看已观察数量、服务端计数（若有）、截断情况和缺失父节点。
 APMPlus 的查询时间窗或采样可能遗漏 Span，即使计数相等，覆盖仍可能为 `unknown`。
-有可用 Span 但覆盖未知或不完整时，Doctor 保留 HTML 和节点，命令状态为 `partial`，
-跳过依赖完整链路的诊断和测量，`collect` 保留原日志窗口。
+覆盖为 `unknown` 且没有其他采集缺口时，命令成功并提示已观测的 Span 数量。报告按已观测的调用统计耗时，
+跳过全链路诊断，`collect` 保留原日志窗口。缺父节点、计数不符或截断时，
+覆盖为 `partial`，命令告警并保留 HTML 和节点，跳过累计测量和全链路诊断。
+
+调用树、火焰图和调用统计根据响应 Content-Type 区分 `http`、`sse` 和其他流式响应 `stream`。
+仅有请求头或耗时信息时保留 `http`。流式请求的持续时间可以与模型调用或工具执行重叠。
 
 ### OpenSearch 中的 Jaeger 数据
 
@@ -115,8 +119,9 @@ Core 将每页追加到 `spans.jsonl` 后才请求下一页。下载中断时保
 实时索引可能在两次请求间变化，下载条数与计数不符时标记为不完整。空结果可结合 ID 解析记录、
 索引日期、保留期和 OpenSearch 健康证据排查。
 
-`collection.scope` 标明查询整条 Trace 还是单个 Span，`collection.complete` 只描述该范围。
-单个 Span 即使下载完整，也会跳过全链路诊断和累计测量。采集状态反映证据是否完整，
+`collection.scope` 标明查询整条 Trace 还是单个 Span，`collection.coverage.status` 只描述该范围。
+仅在整条 Trace 覆盖为 `complete` 时使用其时间范围收窄日志窗口。
+单个 Span 即使下载完整，也会跳过全链路诊断和累计测量。采集状态反映查询是否成功及是否存在已知缺口，
 请求中的错误则通过 Span 和 Findings 查看。
 
 ## 交付与离线证据
@@ -134,7 +139,7 @@ Core 将每页追加到 `spans.jsonl` 后才请求下一页。下载中断时保
 | `collection.json` | 确认目标、查询参数、采集步骤和执行状态 |
 | `spans.jsonl` | 查看 Jaeger 原始记录或 APMPlus Reader 返回的字段投影 |
 | `tree.json` | 查找根节点、父子关系和 Node 到 Span 的映射 |
-| `analysis.json` | 读取 schema 3 快照中的标准化 Span、节点、Measurements、可选的 `session_views` 和视图 |
+| `analysis.json` | 读取 schema 4 快照中的标准化 Span、节点、Measurements、可选的 `session_views` 和视图 |
 | `findings.json` | 查看 Detector 产生的规则诊断结果 |
 | `selection.json` | 查看下钻选中的节点、Span 及其原始记录 |
 | `view.json`、`view.txt` | 查看单条 Trace 的选中视图，批量结果汇总在 `views.json` 和 `views.txt` |

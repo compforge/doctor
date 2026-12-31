@@ -3,14 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOCTOR_CLI_VERSION } from "../../../app/version";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
-import { commandOutcome, type CommandResult, type CommandStatus, type CommandContext } from "../../../command";
+import { commandOutcome, type CommandResult, CommandStatus, type CommandContext } from "../../../command";
 import type { SearchEngine } from "@compforge/harness-toolbox/search/opensearch";
 import { safeOpenSearchEndpoint } from "../../shared/opensearch-access";
 
 import { useLogger } from "../../../terminal/log";
 import { runCollect } from "../../engine";
-import { EvidenceBundle, type OutcomeDecl } from "../../evidence";
-import { collectCommandOutcome, evaluateCollectOutcome } from "../../outcome";
+import { EvidenceBundle, type EvidenceSpec } from "../../evidence";
+import { aggregateEvidence } from "../../outcome";
 import { resolveStoreOutputPath, type StoreConfig } from "../config";
 import { writeStoreArtifacts } from "../artifacts";
 import { vdbConfigFromStore } from "./config";
@@ -22,7 +22,7 @@ import { groupVdbObservations, type VdbDiagnosis } from "./model";
 import { makeVdbProbes } from "./probe";
 import { buildVdbSummary } from "./render";
 
-const VDB_OUTCOMES: readonly OutcomeDecl[] = [
+const VDB_EVIDENCE: readonly EvidenceSpec[] = [
   { id: "runtime-config", title: "从目标 Container 解析 VDB 运行时配置（凭据已移除）", risk: "observe" },
   { id: "access-preparation", title: "准备 OpenSearch 本机访问通道", risk: "observe" },
   { id: "cluster-health", title: "OpenSearch cluster health", risk: "observe" },
@@ -31,7 +31,6 @@ const VDB_OUTCOMES: readonly OutcomeDecl[] = [
   { id: "shard-state", title: "OpenSearch shard 状态", risk: "observe" },
   { id: "cluster-settings", title: "OpenSearch 实时磁盘水位", risk: "observe" },
   { id: "index-write-blocks", title: "OpenSearch index 写保护状态", risk: "observe" },
-  { id: "findings", title: "VDB 健康与容量规则判读", risk: "observe" },
 ];
 
 export function defaultStoreVdbBundleName(now: Date): string {
@@ -57,7 +56,7 @@ export async function runStoreVdb(
   const outputPath = resolveStoreOutputPath(config.output, bundleName, storeConfig.outputFormat);
   const staging = join(mkdtempSync(join(tmpdir(), "doctor-store-vdb-")), bundleName);
   commandContext.artifacts.add({ command: "vdb", path: staging });
-  const bundle = new EvidenceBundle(staging, VDB_OUTCOMES);
+  const bundle = new EvidenceBundle(staging, VDB_EVIDENCE);
   const startedAt = new Date().toISOString();
   let facts: VdbInspectionFacts | undefined;
   let diagnosis: VdbDiagnosis | undefined;
@@ -159,8 +158,8 @@ export async function runStoreVdb(
     return finish(1, `# VDB Store 诊断失败\n\n${reason}\n`);
   }
   const observations = groupVdbObservations(diagnosis.evidence.observations);
-  bundle.fill("findings", {
-    status: "ok",
+  bundle.addStep({
+    id: "findings", title: "VDB 健康与容量规则判读", risk: "observe", status: "ok",
     output: `${JSON.stringify(diagnosis.findings, null, 2)}\n`,
     ext: "json",
   });
@@ -180,8 +179,8 @@ export async function runStoreVdb(
     findings: diagnosis.findings,
   });
   useLogger("collect").info(`${vdbCapacityConclusion(observations)}`);
-  const outcome = evaluateCollectOutcome(bundle.getOutcomes().filter(item => item.id !== "findings").map(item => item.status));
-  return finish(outcome.exitCode, summary, collectCommandOutcome(outcome).status);
+  const status = aggregateEvidence(bundle.getItems());
+  return finish(status === CommandStatus.Failed ? 1 : 0, summary, status);
 }
 
 export * from "./configuration";

@@ -1,3 +1,4 @@
+import { aggregateEvidence } from "./outcome";
 import type { Summary } from "@compforge/harness-common";
 import { projectSummary, renderSummary } from "../command/summary";
 import { CommandStatus } from "../command/status";
@@ -72,8 +73,7 @@ export function serializeEvidence(context: SerializeContext, artifacts: readonly
         if (file) localFiles[key] = file;
       }
       const description = descriptions.get(artifact.id) ?? { title: artifact.command,
-        execution: { status: (collection.steps ?? []).some((step: { status: string }) => !["ok", "unnecessary"].includes(step.status))
-          ? CommandStatus.Partial : CommandStatus.Ok } };
+        execution: { status: aggregateEvidence(collection.items ?? []) } };
       if (description.summary) {
         const binding = description.summary;
         const data = JSON.parse(readFileSync(context.path(posix.join(prefix, binding.data.file)), "utf8"));

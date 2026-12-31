@@ -46,3 +46,16 @@ export function readEndpoints(evidence: Evidence, selector: Omit<FactSelector, "
     return endpointFact(fact.value).value.map(input => Object.freeze(new NetworkEndpoint(input)));
   });
 }
+
+/** @spec A successful exact lookup may establish absence. Empty range queries are collected.
+ * @link cli/docs/commands/collect.md
+ */
+export type EvidenceResult =
+  | { status: "collected" }
+  | { status: "not_found" }
+  | { status: "partial"; reason: string }
+  | { status: "failed"; reason: string; errorKind?: string; errorCode?: string | number }
+  | { status: "unavailable"; reason: string }
+  | { status: "unnecessary"; reason: string };
+
+export type EvidenceStatus = EvidenceResult["status"];

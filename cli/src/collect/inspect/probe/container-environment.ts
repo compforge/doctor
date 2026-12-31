@@ -41,10 +41,12 @@ export function makeContainerEnvironmentProbe(
       };
       let failure: ReturnType<typeof acquisitionFailure> | undefined;
       let execution: ExecResult | undefined;
+      let attempted = false;
       try {
         if (ctx.authorization.fact({ verb: "get", resource: "pods/exec" }, ctx.config.namespace)?.status === "denied") {
           throw new DoctorError("缺少 pods/exec 权限，无法读取 Pod Env", { code: "forbidden" });
         }
+        attempted = true;
         execution = await ctx.exec({ pod: target.pod, container: target.container },
           ["printenv", "-0"], { timeoutMs: ENVIRONMENT_TIMEOUT_MS, signal: currentCommandSignal() });
         if (!execution.ok) throw new DoctorError(execution.timedOut ? "读取 Pod Env 超时（15s）"
@@ -56,9 +58,9 @@ export function makeContainerEnvironmentProbe(
         failure = acquisitionFailure(error);
         observation.reason = failure.reason;
       }
-      ctx.bundle.addResult({
+      ctx.bundle.record({
         id, title: `${target.service}/${target.pod}/${target.container} Pod Env`, risk: "observe",
-        status: observation.status === "collected" ? "ok" : "unavailable", reason: observation.reason,
+        status: observation.status === "collected" ? "collected" : attempted ? "failed" : "unavailable", reason: observation.reason,
         reasonCode: failure?.reasonCode, sourceCode: failure?.sourceCode,
         command: execution?.command, durationMs: execution?.durationMs, exitCode: execution?.exitCode,
         output: JSON.stringify(observation, null, 2), ext: "json",

@@ -219,7 +219,7 @@ export function makeDependencyInventoryProbe(
     evaluate: (facts) => targetFromFacts(facts, target)
       ? PROBE_RUNNABLE
       : probeUnavailable(`${target.services.join(", ")} 的依赖采集目标已失效`),
-    onUnavailable: (ctx, reason) => ctx.bundle.addResult({
+    onUnavailable: (ctx, reason) => ctx.bundle.record({
       id: target.id,
       title: `${target.services.join(", ")} 应用依赖`,
       risk: "observe",
@@ -245,13 +245,14 @@ export function makeDependencyInventoryProbe(
         truncated: capture.truncated,
         reason: capture.reason,
       };
-      ctx.bundle.addResult({
+      ctx.bundle.record({
         id: target.id,
         title: `${target.services.join(", ")} 应用依赖`,
         risk: "observe",
-        status: capture.status === "collected" ? (capture.truncated ? "partial" : "ok") : "unavailable",
+        status: capture.status === "collected" ? (capture.truncated ? "partial" : "collected")
+          : capture.execution ? "failed" : "unavailable",
         reasonCode: capture.truncated ? "limit_reached" : undefined,
-        reason: capture.reason,
+        reason: capture.reason || (capture.truncated ? "依赖清单已截断" : undefined),
         command: capture.execution?.command,
         exitCode: capture.execution?.exitCode,
         durationMs: capture.execution?.durationMs,

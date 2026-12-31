@@ -87,8 +87,8 @@ export function makeRedisTargetInspect(
         reason,
         failureStatus: "unavailable",
       });
-      ctx.bundle.fill("capability", {
-        status: available ? "ok" : "unavailable",
+      ctx.bundle.record("capability", {
+        status: available ? "collected" : "unavailable",
         reason: available ? undefined : reason,
       });
       return {

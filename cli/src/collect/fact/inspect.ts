@@ -1,7 +1,7 @@
 import type { Inspect } from "../inspection";
 import type { EvidenceBundle } from "../evidence";
 import { failReason } from "../../infra/k8s/result";
-import { fillFromExec } from "../exec-step";
+import { recordExecEvidence } from "../exec-step";
 import type { ExecTarget, Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import type { ContainerInfo } from "../../infra/k8s/target";
 import {
@@ -79,7 +79,7 @@ export function makePlatformInspect(): Inspect<
     run: async (ctx, facts) => {
       if (!(facts.kubernetes?.podsExec && facts.container?.python3)) return {};
       const result = await ctx.exec.exec(ctx.target, platformFactsCmd(), { timeoutMs: 10_000 });
-      fillFromExec(ctx.bundle, "platform-facts", result, "json");
+      recordExecEvidence(ctx.bundle, "platform-facts", result, "json");
       if (!result.ok) return {};
       const platform = parsePlatformFacts(result.stdout);
       return platform ? { platform: collectedFact("target.platform", "platform", platform) } : {};
@@ -138,7 +138,7 @@ export function makeResourceUsageInspect(): Inspect<
         id: "resource-usage-facts",
         title: "容器 CPU/内存占用 Facts",
         risk: "observe",
-        status: resourceUsage ? "ok" : "unavailable",
+        status: result.ok ? "ok" : "failed",
         reason: resourceUsage
           ? undefined
           : result.ok
@@ -248,7 +248,7 @@ export function makeContainerCapabilitiesInspect(): Inspect<
 }
 
 export function makeProcessInspect(
-  outcomeId: string,
+  evidenceId: string,
   options: { requireProc: boolean; pidFlag?: string },
 ): Inspect<CommonTargetFacts, CommonTargetInspectContext> {
   return {
@@ -264,7 +264,7 @@ export function makeProcessInspect(
         stdin: PROCESS_SCAN_SOURCE,
         timeoutMs: 60_000,
       });
-      fillFromExec(ctx.bundle, outcomeId, result);
+      recordExecEvidence(ctx.bundle, evidenceId, result);
       if (!result.ok) return {};
       const processScan = parseProcscan(result.stdout);
       const picked = pickPid(processScan, options.pidFlag);

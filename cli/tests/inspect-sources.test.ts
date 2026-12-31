@@ -22,13 +22,16 @@ function evidence(sources: ServiceInspectSource[]): DataEvidence {
 test("Source outcomes survive normalization separately from domain Facts", () => {
   const sources: ServiceInspectSource[] = [source,
     { source: "db", status: "failed", reason: "denied", errorKind: "permission_denied", errorCode: 403 },
-    { source: "logs", status: "not_collected", reason: "budget" }];
+    { source: "logs", status: "partial", reason: "limit" },
+    { source: "previous", status: "unnecessary", reason: "no restarts" },
+    { source: "logs", status: "unavailable", reason: "budget" }];
   const result = normalizeServiceInspectResult({ service: "sample", queryIdentity: identity,
     capability: { provides: [], expands: [] }, budget: { maxFacts: 10, maxBytes: 10000 },
     value: { resolution, facts: [], sources } });
   expect(result.sources).toEqual(sources);
   expect(result.facts).toEqual([]);
-  for (const invalid of [{ source: "db", status: "collected", subject: null }, { source: "db", status: "missing" }, { source: "db", status: "failed" }, { source: "db", status: "not_collected", reason: "" }]) {
+  for (const invalid of [{ source: "db", status: "collected", subject: null }, { source: "db", status: "not_collected" },
+    { source: "db", status: "partial" }, { source: "db", status: "unnecessary" }, { source: "db", status: "failed" }, { source: "db", status: "unavailable", reason: "" }]) {
     expect(() => normalizeInspectSources([invalid], "sample")).toThrow();
   }
 });
@@ -44,11 +47,11 @@ test("Source metadata shares Fact count and byte budgets", () => {
 });
 
 test("Confirmed absence is complete evidence, failures and unperformed reads are gaps", () => {
-  expect(detectDataEvidenceGaps(evidence([source]))).toEqual([]);
-  for (const status of ["failed", "not_collected"] as const) {
+  expect(detectDataEvidenceGaps(evidence([source, { source: "previous", status: "unnecessary", reason: "no restarts" }]))).toEqual([]);
+  for (const status of ["failed", "partial", "unavailable"] as const) {
     const coverage = detectDataEvidenceGaps(evidence([{ source: "db", status, reason: "reason" }]))[0]!;
     expect(coverage.kind).toBe("evidence.insufficient");
-    expect(coverage.message).toContain(status === "failed" ? "查询失败" : "未采集");
+    expect(coverage.message).toContain(status === "failed" ? "查询失败" : status === "partial" ? "部分采集" : "未采集");
   }
 });
 

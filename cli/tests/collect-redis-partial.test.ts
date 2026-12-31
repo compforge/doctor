@@ -99,7 +99,7 @@ test("Redis keyspace 抽样失败时保留拓扑和节点证据，并把 Probe �
       kind: "overview",
       partialReason: "redis.example.com:6379 db7 keyspace 抽样：SCAN timed out",
     });
-    expect(bundle.getSteps()).toEqual([expect.objectContaining({
+    expect(bundle.getItems()).toEqual([expect.objectContaining({
       id: "redis-probe",
       status: "partial",
       reason: "redis.example.com:6379 db7 keyspace 抽样：SCAN timed out",

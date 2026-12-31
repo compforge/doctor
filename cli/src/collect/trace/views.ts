@@ -18,7 +18,7 @@ export async function prepareTraceViews(result: CommandResult<TraceOutput>, opti
     writeTraceJson(dir, "view.json", view);
     const snapshot = readTraceSnapshot(dir);
     const collection = JSON.parse(readFileSync(join(dir, "collection.json"), "utf8")) as CollectionRecord;
-    const header = `Trace ${snapshot.trace_id} · status=${item.status} · scope=${snapshot.collection.scope} · complete=${snapshot.collection.complete}`;
+    const header = `Trace ${snapshot.trace_id} · status=${item.status} · scope=${snapshot.collection.scope} · coverage=${snapshot.collection.coverage.status}`;
     writeFileSync(join(dir, "view.txt"), `${header}\n${item.reason ?? ""}\n${render(view, { format: "text" })}`, { mode: 0o600 });
     writeTraceJson(dir, "collection.json", { ...collection, files: { ...collection.files, view: "view.json", text: "view.txt" } });
   }

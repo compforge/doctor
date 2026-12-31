@@ -11,9 +11,9 @@ import type { InspectCommandContext, InspectConfig, InspectFacts, InspectObserva
 export function makePluginInspectProbe(service: ServiceDefinition, declaration: InspectProbeExtension): Probe<InspectObservation, InspectFacts, InspectConfig, InspectCommandContext> {
   const id = `plugin-inspect-${service.name}-${declaration.id}`;
   const title = `${service.name} · ${declaration.id}`;
-  const unavailable = (ctx: InspectCommandContext, reason: string) => ctx.bundle.addResult({ id, title, risk: "observe", status: "unavailable", reason });
-  return { id, evaluate: () => PROBE_RUNNABLE, onUnavailable: unavailable, onFailed: (ctx, reason, error) => ctx.bundle.addResult({
-      id, title, risk: "observe", status: "unavailable", ...acquisitionFailure(error ?? reason),
+  const unavailable = (ctx: InspectCommandContext, reason: string) => ctx.bundle.record({ id, title, risk: "observe", status: "unavailable", reason });
+  return { id, evaluate: () => PROBE_RUNNABLE, onUnavailable: unavailable, onFailed: (ctx, reason, error) => ctx.bundle.record({
+      id, title, risk: "observe", status: "failed", ...acquisitionFailure(error ?? reason),
     }),
     run: async (ctx, _facts, config) => {
       const managed = await openPluginContext(ctx.executor, config.kube, {
@@ -33,7 +33,7 @@ export function makePluginInspectProbe(service: ServiceDefinition, declaration: 
           observationKind: declaration.produces.kind, observationSchemaVersion: declaration.produces.schemaVersion,
           value: encoded.value, summary: encoded.summary,
         };
-        ctx.bundle.addResult({ id, title, risk: "observe", status: observation.status, reason: observation.reason,
+        ctx.bundle.record({ id, title, risk: "observe", status: observation.status === "ok" ? "collected" : observation.status, reason: observation.reason,
           output: JSON.stringify(observation, null, 2), ext: "json" });
         ctx.log(`[inspect] ${title}: ${result.status}`);
         return [observation];

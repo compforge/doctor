@@ -1,6 +1,6 @@
 import { reportError } from "../../../app/error-report";
 import type { ContainerInfo, TargetPod } from "../../../infra/k8s/target";
-import { fillFromExec } from "../../exec-step";
+import { recordExecEvidence } from "../../exec-step";
 import { pickPid } from "../../fact/process";
 import { parsePtraceFacts, podDeclaresSysPtrace, ptraceFactsCmd } from "../../fact/ptrace";
 import type { Inspect } from "../../inspection";
@@ -49,7 +49,7 @@ export function makeCpuRuntimeInspect(): Inspect<CpuDiagnosisFacts, CpuCommandCo
 
       const produced: Partial<CpuDiagnosisFacts> = {};
       const pythonFacts = await ctx.exec.exec(ctx.target, cpuPythonFactsCmd(), { timeoutMs: 20_000 });
-      fillFromExec(ctx.bundle, "cpu-python-facts", pythonFacts, "json");
+      recordExecEvidence(ctx.bundle, "cpu-python-facts", pythonFacts, "json");
       if (pythonFacts.ok) {
         try {
           const parsed = parseCpuPythonFacts(pythonFacts.stdout);
@@ -63,7 +63,7 @@ export function makeCpuRuntimeInspect(): Inspect<CpuDiagnosisFacts, CpuCommandCo
       }
 
       const ptrace = await ctx.exec.exec(ctx.target, ptraceFactsCmd(picked.value), { timeoutMs: 20_000 });
-      fillFromExec(ctx.bundle, "ptrace-facts", ptrace, "json");
+      recordExecEvidence(ctx.bundle, "ptrace-facts", ptrace, "json");
       if (ptrace.ok) {
         try {
           produced.ptrace = collectedFact("cpu.ptrace", "cpu-runtime", parsePtraceFacts(

@@ -1,3 +1,4 @@
+import { isEvidenceGap } from "./outcome";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Manifest } from "../command/manifest";
@@ -6,6 +7,7 @@ import { dataTypeResult } from "./data/page";
 import type { DataFacts } from "./data/model";
 import type { InspectFacts, InspectObservation } from "./inspect/model";
 import type { LogInspectionFacts, ServiceLogObservation } from "./log/model";
+import { hasTraceGap, type TraceCollection } from "./trace/snapshot";
 import type { CollectionRecord } from "./output/report/model";
 
 export interface ServiceEvidence {
@@ -41,12 +43,22 @@ export function readServiceEvidence(directory: string, path: string, kind: Colle
   }
   // raw_file is an artifact-relative path; the manifest may index it under a semantic key such as "facts".
   const keysByPath = new Map(Object.entries(manifest.files).map(([key, file]) => [file.path, key]));
+  const items = new Map(collection?.items?.map(item => [item.id, item]));
+  const rawSteps = new Map(collection?.steps?.map(step => [step.id, step]));
+  for (const item of items.values()) {
+    if (!item.service) continue;
+    const step = rawSteps.get(item.id);
+    const key = step?.raw_file && keysByPath.get(step.raw_file);
+    add(item.service, key || "collection",
+      [item.title, item.status, "reason" in item && item.reason].filter(Boolean).join(" · "),
+      isEvidenceGap(item) || Boolean(step?.truncation));
+  }
   for (const step of collection?.steps ?? []) {
-    if (!step.service) continue;
+    if (!step.service || items.has(step.id)) continue;
     const rawKey = step.raw_file ? keysByPath.get(step.raw_file) : undefined;
     add(step.service, rawKey ?? "collection",
-      [step.title, step.status, step.reason, step.truncation?.reason].filter(Boolean).join(" · "),
-      Boolean(step.truncation) || !(kind === "log" && step.status === "skipped") && !["ok", "unnecessary"].includes(step.status));
+      [step.title, step.status, step.reason].filter(Boolean).join(" · "),
+      Boolean(step.truncation) || (!items.size && step.status === "failed"));
   }
 
   if (kind === "data" || kind === "tenant") {
@@ -70,7 +82,7 @@ export function readServiceEvidence(directory: string, path: string, kind: Colle
         if (source.status === "collected") continue;
         const locator = `${at}.${query.status === "collected" ? "result." : ""}sources.${j}`;
         add(query.service, "facts", [locator, identity, source.source, source.status,
-          "reason" in source && source.reason, source.observedAt].filter(Boolean).join(" · "), source.status !== "not_found");
+          "reason" in source && source.reason, source.observedAt].filter(Boolean).join(" · "), isEvidenceGap(source));
       }
       if (query.status === "collected") {
         for (const reason of query.result.missingEvidence ?? []) add(query.service, "facts", `${at} · ${identity} · ${reason}`, true);
@@ -133,17 +145,18 @@ export function readServiceEvidence(directory: string, path: string, kind: Colle
   }
   if (kind === "trace") {
     // The compact trace tree shares span identities with the authoritative JSONL.
-    const tree = read<{ trace_id: string; collection: { complete: boolean }; nodes: {
+    const tree = read<{ trace_id: string; collection: TraceCollection; nodes: {
       service?: string; primary_span_id?: string;
     }[] }>("tree");
     if (!tree) return rows;
+    const gap = hasTraceGap(tree.collection);
+    const note = gap ? "Trace 覆盖不完整" : tree.collection.coverage?.status === "unknown" && "Trace 覆盖范围未知";
     const seen = new Set<string>();
     for (const node of tree.nodes) {
       if (!node.service || seen.has(node.service)) continue;
       seen.add(node.service);
       add(node.service, manifest.files.spans ? "spans" : "tree",
-        [`Trace ${tree.trace_id}`, node.primary_span_id && `span ${node.primary_span_id}`,
-          !tree.collection.complete && "Trace 覆盖不完整"].filter(Boolean).join(" · "), !tree.collection.complete);
+        [`Trace ${tree.trace_id}`, node.primary_span_id && `span ${node.primary_span_id}`, note].filter(Boolean).join(" · "), gap);
     }
   }
   return rows;

@@ -21,7 +21,7 @@ export function makeDataInspect(
           id: `data-inspect-${confirmed.service}`,
           title: `${confirmed.service} data.id Extension`,
           risk: "observe",
-          status: inspect.status === "collected" ? "ok" : inspect.status,
+          status: inspect.status === "collected" ? "ok" : inspect.status === "failed" ? "failed" : "skipped",
           reason: inspect.status === "collected" ? undefined : inspect.reason,
         });
         services[confirmed.service] = { inspect };

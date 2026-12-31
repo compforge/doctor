@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DOCTOR_CLI_VERSION } from "../../app/version";
 import type { CommandContext } from "../../command";
-import { commandOutcome, resolveKubernetesCommandContext, type CommandResult } from "../../command";
+import { CommandStatus, commandOutcome, resolveKubernetesCommandContext, type CommandResult } from "../../command";
 import {
   createKubernetesExecutor,
   resolveKubernetesCommandConfig,
@@ -19,8 +19,8 @@ import { enforceKubernetesAccess } from "../../terminal/kubernetes-access";
 
 import { useLogger } from "../../terminal/log";
 import { runCollect } from "../engine";
-import { EvidenceBundle, type EvidenceStatus, type OutcomeDecl } from "../evidence";
-import { collectCommandOutcome, evaluateCollectOutcome } from "../outcome";
+import { EvidenceBundle, type EvidenceSpec } from "../evidence";
+import { aggregateEvidence } from "../outcome";
 import { recordFailureBundle } from "../output/failure-bundle";
 import { makeMcpConfigurationInspect, resolveMcpConfiguration } from "./configuration";
 import { detectMcpEvidenceGaps, mcpDetectors } from "./detector";
@@ -51,7 +51,7 @@ export interface CollectMcpCliOptions {
   output?: string;
 }
 
-const MCP_OUTCOMES: readonly OutcomeDecl[] = [
+const MCP_EVIDENCE: readonly EvidenceSpec[] = [
   { id: "mcp-config", title: "Plugin MCP 配置投影", risk: "observe" },
   { id: "mcp-tools", title: "MCP tools/list 真实响应", risk: "observe" },
   { id: "mcp-response", title: "MCP tools/call 真实响应", risk: "disrupt" },
@@ -137,7 +137,7 @@ export async function runCollectMcp(
   const stagingRoot = mkdtempSync(join(tmpdir(), "doctor-mcp-"));
   const staging = join(stagingRoot, bundleName);
   commandContext.artifacts.add({ command: "mcp", path: staging });
-  const bundle = new EvidenceBundle(staging, MCP_OUTCOMES);
+  const bundle = new EvidenceBundle(staging, MCP_EVIDENCE);
   const trace = traceContext();
   const requiredEvidence = new Set(["mcp-config", "mcp-tools", "gateway-logs"]);
   const writeArtifact = (name: string, content: string) => {
@@ -203,11 +203,8 @@ export async function runCollectMcp(
       startedAt,
       finishedAt: new Date().toISOString(),
     });
-    const outcome = evaluateCollectOutcome([...requiredEvidence].map((id) => {
-      const status = bundle.getSteps().find((step) => step.id === id)?.status;
-      return status ?? "unavailable";
-    }));
-    const collectCode = forcedCode ?? outcome.exitCode;
+    const status = aggregateEvidence(bundle.getItems().filter(item => requiredEvidence.has(item.id)));
+    const collectCode = forcedCode ?? (status === CommandStatus.Failed ? 1 : 0);
     if (collectCode === 130) {
       return commandOutcome(130);
     }
@@ -220,7 +217,7 @@ export async function runCollectMcp(
       recordFailureBundle({ bundleDir: staging, collectCode: 1, reason: "成功产物生成失败" });
       return commandOutcome(1);
     }
-    return collectCommandOutcome(outcome);
+    return { status, output: undefined, artifacts: [] };
   };
 
   try {

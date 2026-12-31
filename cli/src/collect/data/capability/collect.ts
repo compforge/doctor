@@ -34,7 +34,7 @@ interface RemainingFactBudget {
   bytes: number;
 }
 
-function dataOutcomeId(stage: DataStage, service: string): string {
+function dataEvidenceId(stage: DataStage, service: string): string {
   return `data-${stage}-${service}`;
 }
 
@@ -153,7 +153,7 @@ function recordStage(
   const status = !results.length && !reused.length
     ? "unavailable"
     : !incomplete.length
-      ? "ok"
+      ? "collected"
       : hasEvidence
         ? "partial"
         : incomplete.some((result) => result.status === "failed")
@@ -167,7 +167,7 @@ function recordStage(
         `${result.identity.kind}:${result.identity.value}: ${result.reason}`
       )).join("；")
       : undefined;
-  ctx.bundle.fill(dataOutcomeId(stage, service), {
+  ctx.bundle.record(dataEvidenceId(stage, service), {
     status,
     reason,
     output: `${JSON.stringify({ reused, results }, null, 2)}\n`,
@@ -207,7 +207,7 @@ async function collectExpansionResults(input: {
   const activeExpanders = expanders.filter((declared) => {
     const unavailable = dataServiceUnavailable(declared.name, inspectionFacts);
     if (unavailable) {
-      ctx.bundle.fill(dataOutcomeId("expand", declared.name), { status: "unavailable", reason: unavailable });
+      ctx.bundle.record(dataEvidenceId("expand", declared.name), { status: "unavailable", reason: unavailable });
       return false;
     }
     return true;
@@ -286,7 +286,7 @@ export async function collectDataInspectResults(input: {
     const service = declared.name;
     const unavailable = dataServiceUnavailable(declared.name, inspectionFacts);
     if (unavailable) {
-      ctx.bundle.fill(dataOutcomeId("provide", service), { status: "unavailable", reason: unavailable });
+      ctx.bundle.record(dataEvidenceId("provide", service), { status: "unavailable", reason: unavailable });
       continue;
     }
     const reusable = expansionResults.filter((result): result is CollectedDataInspectResult => (

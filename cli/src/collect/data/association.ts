@@ -2,7 +2,7 @@ import type { PluginDefinition } from "@compforge/doctor-plugin";
 import type { Executor } from "@compforge/harness-toolbox/kubernetes/executor";
 import type { CommandContext } from "../../command";
 import { prepareDataCommand } from "./context";
-import { prepareDataInspection, dataOutcomes } from "./inspection";
+import { prepareDataInspection, dataEvidenceSpecs } from "./inspection";
 import type { CollectDataCliOpts, DataFacts } from "./model";
 import { EvidenceBundle } from "../evidence";
 import { runCollect } from "../engine";
@@ -23,7 +23,7 @@ export async function collectDataAssociations(opts: CollectDataCliOpts, plugin: 
   try {
     const prepared = await prepareDataCommand(opts, plugin.services, command, options.executor);
     if (!prepared) return { facts, gaps: ["关联查询准备已取消"] };
-    const bundle = new EvidenceBundle(directory, dataOutcomes(prepared.providers));
+    const bundle = new EvidenceBundle(directory, dataEvidenceSpecs(prepared.providers));
     inspection = await prepareDataInspection(prepared, plugin.id, bundle, log);
     const collected = await runCollect({
       ctx: { ...inspection.ctx, rootsOnly: options.rootsOnly }, config: prepared.config, inspects: inspection.inspects, log, signal: command.signal,

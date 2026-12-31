@@ -96,6 +96,8 @@ export type TraceProbeResult =
       ok: false;
       title: string;
       reason: string;
+      downloaded?: number;
+      count?: number;
       traceId?: string;
     };
 
@@ -116,11 +118,11 @@ export async function probeTrace(
     count = await reader.countSpans(selection, signal);
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    bundle.fill("count", { status: "failed", reason });
+    bundle.record("count", { status: "failed", reason });
     log(`[collect] count 失败：${reason}`);
     return { ok: false, title: "span 总数查询失败", reason, traceId };
   }
-  bundle.fill("count", { status: "ok", output: String(count) });
+  bundle.record("count", { status: "collected", output: String(count) });
   if (count === 0) {
     const reason = `index '${opts.index}' 中没有该 trace${opts.spanId ? ` / span ${opts.spanId}` : ""} 的 span；需结合数据源健康证据、--index-date 与目标环境判断，不能据此证明请求没有产生 span`;
     log(`[collect] index '${opts.index}' 中没有 trace_id=${traceId} 的 span（请结合附带的数据源健康、索引范围及保留期判断）`);
@@ -139,11 +141,11 @@ export async function probeTrace(
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    bundle.fill("download", { status: "failed", reason });
+    bundle.record("download", { status: stats.total ? "partial" : "failed", stepStatus: "failed", reason });
     log(`[collect] 下载失败：${reason}（已下载 ${stats.total} 条保留在 spans.jsonl）`);
     return {
       ok: false,
-      title: "span 下载中断",
+      title: "span 下载中断", count, downloaded: stats.total,
       reason: `${reason}；spans.jsonl 保留已下载的 ${stats.total} 条`,
       traceId,
     };
@@ -151,8 +153,8 @@ export async function probeTrace(
 
   const downloaded = stats.total;
   const complete = downloaded === count;
-  bundle.fill("download", {
-    status: complete ? "ok" : "failed",
+  bundle.record("download", {
+    status: downloaded === 0 ? "failed" : complete ? "collected" : "partial",
     reason: complete ? undefined : `下载条数 ${downloaded} != count ${count}（下载期间索引可能有写入/滚动）`,
     output: `count=${count} downloaded=${downloaded}`,
   });

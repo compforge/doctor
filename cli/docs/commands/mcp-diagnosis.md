@@ -54,14 +54,14 @@ configured/runtime tool 快照由无 I/O 的 `mcp-configuration` Inspect 进入 
 
 ### Probe 与 Detector 可独立扩展
 
-MCP call、HTTP call 和 gateway logs 分别位于 `probe/`，只负责采证和 Outcome 记账；`detector/` 是纯函数，
+MCP call、HTTP call 和 gateway logs 分别位于 `probe/`，只负责采集和记录证据；`detector/` 是纯函数，
 不能访问 executor、client 或 Kubernetes。当前 Detector 只判断有证据支持的成败组合，不比较响应正文是否
 等价，也不凭日志关键词单独归因。未来增加新的 Probe 或 Detector 不需要改写一条固定排查流水线。
 
 ### 两次真实调用分别授权
 
 MCP tool call 与直接 HTTP 是两个独立请求，可能重复写入或修改业务数据。ApprovalGate 分别展示
-目标和影响；拒绝只让对应 Outcome unavailable，不阻断只读的配置、tools/list 和日志证据。
+目标和影响；拒绝只让对应证据标为 `unavailable`，不阻断只读的配置、tools/list 和日志证据。
 
 ### 证据缺失不伪装成协议结论
 

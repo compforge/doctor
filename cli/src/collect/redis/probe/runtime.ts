@@ -167,7 +167,7 @@ export function makeRedisRuntimeProbe(): Probe<
     id: "redis-probe",
     evaluate: evaluateRedisRuntime,
     onUnavailable: (ctx, reason) => {
-      ctx.bundle.fill("redis-probe", { status: "unavailable", reason });
+      ctx.bundle.record("redis-probe", { status: "unavailable", reason });
     },
     run: async (ctx, facts, config) => {
       ctx.log("[collect] 运行 Redis 只读诊断探针…");
@@ -176,15 +176,15 @@ export function makeRedisRuntimeProbe(): Probe<
           throw new Error(`Redis database scope 不可用：${facts.databaseScope.reason}`);
         }
         const output = await collectRedisRuntime(ctx, facts.databaseScope, config.scan);
-        ctx.bundle.fill("redis-probe", {
-          status: output.error ? "partial" : "ok",
+        ctx.bundle.record("redis-probe", {
+          status: output.error ? "partial" : "collected",
           reason: output.error,
           output: `${JSON.stringify(output, null, 2)}\n`,
           ext: "json",
         });
         return redisObservationsFromRuntimeOutput(output);
       } catch (error) {
-        ctx.bundle.fill("redis-probe", {
+        ctx.bundle.record("redis-probe", {
           status: "failed",
           reason: error instanceof Error ? error.message : String(error),
         });
@@ -254,13 +254,13 @@ export function makeRedisKeyStatsProbe(): Probe<
         : probeUnnecessary("仅 Cluster sample 模式且 master 数据集内存倾斜达到 1.5x 时执行");
     },
     onUnavailable: (ctx, reason) => {
-      ctx.bundle.fill(id, { status: "unavailable", reason });
+      ctx.bundle.record(id, { status: "unavailable", reason });
     },
     onUnnecessary: (ctx, reason) => {
-      ctx.bundle.fill(id, { status: "unnecessary", reason });
+      ctx.bundle.record(id, { status: "unnecessary", reason });
     },
     onFailed: (ctx, reason) => {
-      ctx.bundle.fill(id, { status: "failed", reason });
+      ctx.bundle.record(id, { status: "failed", reason });
     },
     run: async (ctx, _facts, config, progress) => {
       const targets = keyStatsTargets(progress, config.scan?.keyStats ?? false);
@@ -286,8 +286,8 @@ export function makeRedisKeyStatsProbe(): Probe<
           scan,
         });
       }
-      ctx.bundle.fill(id, {
-        status: "ok",
+      ctx.bundle.record(id, {
+        status: "collected",
         output: `${JSON.stringify({ scans: observations }, null, 2)}\n`,
         ext: "json",
       });
@@ -318,19 +318,19 @@ export function makeRedisPressureProbe(seconds: 1 | 10): Probe<
         : probeUnnecessary("容量低于 90%，且 1 秒窗口未发现 eviction / OOM 拒写");
     },
     onUnavailable: (ctx, reason) => {
-      ctx.bundle.fill(id, { status: "unavailable", reason });
+      ctx.bundle.record(id, { status: "unavailable", reason });
     },
     onUnnecessary: (ctx, reason) => {
-      ctx.bundle.fill(id, { status: "unnecessary", reason });
+      ctx.bundle.record(id, { status: "unnecessary", reason });
     },
     onFailed: (ctx, reason) => {
-      ctx.bundle.fill(id, { status: "failed", reason });
+      ctx.bundle.record(id, { status: "failed", reason });
     },
     run: async (ctx) => {
       ctx.log(`[collect] 采集 Redis ${seconds} 秒容量压力窗口…`);
       const output = await collectRedisPressure(ctx, seconds);
-      ctx.bundle.fill(id, {
-        status: "ok",
+      ctx.bundle.record(id, {
+        status: "collected",
         output: `${JSON.stringify(output, null, 2)}\n`,
         ext: "json",
       });

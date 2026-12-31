@@ -23,13 +23,13 @@ export const mcpCallProbe: Probe<McpObservation, McpFacts, McpDiagnosisConfig, M
       ["会真实调用下游 API，可能写入或修改业务数据", "随后直接 HTTP 重放会形成第二次独立调用"],
     );
     if (!approved) {
-      ctx.bundle.fill("mcp-response", { status: "unavailable", reason: "未批准 MCP tool call" });
+      ctx.bundle.record("mcp-response", { status: "unavailable", reason: "未批准 MCP tool call" });
       return [];
     }
 
     ctx.requiredEvidence.add("mcp-response");
     if (!ctx.client) {
-      ctx.bundle.fill("mcp-response", {
+      ctx.bundle.record("mcp-response", {
         status: "unavailable",
         reason: facts.configuration.runtimeToolsError ?? "MCP session 未建立",
       });
@@ -52,8 +52,8 @@ export const mcpCallProbe: Probe<McpObservation, McpFacts, McpDiagnosisConfig, M
       ? ctx.writeArtifact("mcp-response.json", `${JSON.stringify(capture.response, null, 2)}\n`)
       : undefined;
     const transcriptFile = ctx.writeArtifact("mcp-transcript.jsonl", capture.transcript);
-    ctx.bundle.fill("mcp-response", {
-      status: capture.response && !reason ? "ok" : "failed",
+    ctx.bundle.record("mcp-response", {
+      status: capture.response && !reason ? "collected" : "failed",
       reason,
       durationMs: capture.durationMs,
       output: [

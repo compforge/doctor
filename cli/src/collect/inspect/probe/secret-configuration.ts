@@ -33,8 +33,8 @@ export function makeSecretConfigurationProbe(service: string, source: ServiceSec
         observation.reason = `读取 Secret 配置失败：${service}/${source.id}（${failure.reason}）`;
       }
       ctx.log(`[collect] Secret 配置 ${service}/${source.id}：${observation.status}，${Object.keys(observation.values).length} 个 key 已采集，${observation.missingKeys.length} 个 key 不存在`);
-      ctx.bundle.addResult({ id, title: `${service}/${source.id} Secret 配置`, risk: "observe",
-        status: observation.status === "collected" ? "ok" : "unavailable", reason: observation.reason,
+      ctx.bundle.record({ id, title: `${service}/${source.id} Secret 配置`, risk: "observe",
+        status: failure ? "failed" : "collected", reason: observation.reason,
         reasonCode: failure?.reasonCode, sourceCode: failure?.sourceCode, durationMs: performance.now() - started, output: JSON.stringify(observation, null, 2), ext: "json" });
       return [observation];
     },

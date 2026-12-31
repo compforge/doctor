@@ -90,7 +90,7 @@ async function captureLifecycleSignals(
   ]);
   const recordStep = (id: string, title: string, capture: KubernetesResourceCapture | undefined, parseError?: string) => {
     if (!capture) return;
-    ctx.bundle.addResult({ id, title, risk: "observe", status: capture.value !== undefined && !parseError ? "ok" : "failed",
+    ctx.bundle.record({ id, title, risk: "observe", status: capture.value !== undefined && !parseError ? "collected" : "failed",
       reasonCode: parseError ? "invalid_response" : capture.reasonCode, sourceCode: capture.sourceCode, reason: parseError ?? capture.error, command: capture.execution?.command, request: capture.request,
       observedAt: capture.observedAt, durationMs: capture.durationMs });
   };
@@ -296,7 +296,7 @@ export function makeServiceTargetsInspect(
           // Pod spec、Deployment 与 ConfigMap 都可能包含凭据，只落解析后的脱敏 Fact。
         });
       }
-      if (scope.deployment && deploymentReasons.length) ctx.bundle.addResult({
+      if (scope.deployment && deploymentReasons.length) ctx.bundle.record({
         id: "inspect-deployment-configuration", title: "Deployment 配置", risk: "observe", status: "unavailable", reason: deploymentReasons.join("；"),
       });
       const snapshot = capture.snapshot;
@@ -306,7 +306,7 @@ export function makeServiceTargetsInspect(
             ? capture.serviceCapture.error
             : undefined)
           ?? "读取 Kubernetes 配置失败";
-        ctx.bundle.addResult({ id: "service-targets", title: "Workload 运行态", risk: "observe", status: "unavailable", reason });
+        ctx.bundle.record({ id: "service-targets", title: "Workload 运行态", risk: "observe", status: "unavailable", reason });
         return {
           serviceTargets: failedFact("inspect.service-targets", "service-targets", reason),
           deploymentConfiguration,
@@ -339,7 +339,7 @@ export function makeServiceTargetsInspect(
       const resolvedDependencyTargets: InspectFacts["dependencyTargets"] = !scope.dependencies
         ? unavailableFact("inspect.dependency-targets", "service-targets", DEPENDENCIES_SKIPPED_REASON)
         : dependencyTargets(config, resolvedWorkloads, catalog);
-      if (resolvedDependencyTargets.status === "collected" && resolvedDependencyTargets.missing.length) ctx.bundle.addResult({
+      if (resolvedDependencyTargets.status === "collected" && resolvedDependencyTargets.missing.length) ctx.bundle.record({
         id: "inspect-dependency-targets", title: "无法采集的依赖目标", risk: "observe", status: "unavailable", reason: resolvedDependencyTargets.missing.join("；"),
       });
       const lifecycleSignals = await captureLifecycleSignals(ctx, config, resolvedWorkloads);
@@ -369,8 +369,8 @@ export function makeServiceTargetsInspect(
           }
           const reason = resolved.unavailableReason;
           if (!config.field || config.field === "image" || reason) {
-            ctx.bundle.addResult({ id: `inspect-runtime-${serviceName}-${definition.name}`, title: `${serviceName}/${definition.name} Pod 运行态`,
-              reasonCode: resolved.reasonCode, sourceCode: resolved.sourceCode, risk: "observe", status: reason ? "unavailable" : "ok", reason });
+            ctx.bundle.record({ id: `inspect-runtime-${serviceName}-${definition.name}`, title: `${serviceName}/${definition.name} Pod 运行态`,
+              reasonCode: resolved.reasonCode, sourceCode: resolved.sourceCode, risk: "observe", status: reason ? "unavailable" : "collected", reason });
           }
           workloads[definition.name] = {
             name: definition.name,

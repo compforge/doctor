@@ -37,9 +37,10 @@ export function makeDataPageInspect(access: DataAccessPreparation): Inspect<Data
         ctx.log(`[data] ${service}/${extension.bizType}: ${result.status}: ${reason}`);
       }
       typeResults.push(result);
-      ctx.bundle.addStep({ id: `data-page-${typeResults.length}`, title: `${service} / ${extension.bizType}`, risk: "observe",
-        status: result.status === CommandStatus.Cancelled ? "failed" : result.status,
-        reason: "reason" in result ? result.reason : result.data.truncated?.reason });
+      ctx.bundle.record({ id: `data-page-${typeResults.length}`, title: `${service} / ${extension.bizType}`, risk: "observe",
+        status: result.status === CommandStatus.Ok ? "collected" : result.status === CommandStatus.Partial ? "partial" : "failed",
+        reason: "reason" in result ? result.reason || "分页查询失败"
+          : result.data.truncated && (result.data.truncated.reason || "分页结果已截断") });
     }
     return { typeResults: typeResults.map(dataTypeFact) };
   } };

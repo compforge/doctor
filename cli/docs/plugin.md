@@ -4,6 +4,10 @@
 
 [Service 声明与接入](service.md) 说明 Catalog 中的服务身份、Workload、资源、Case 与 Operation。
 
+Plugin API 34 使用 `EvidenceResult` 表达[证据采集结果](commands/collect.md#证据采集结果)。
+迁移时，将 Inspect 来源中因前置条件不足而未执行的读取改为 `unavailable`，并填写 `reason`。
+插件需要使用新版 SDK 重新构建。
+
 ### Plugin 边界
 
 Doctor Core 保持开源，但具体 Plugin 的 Service Catalog、固定查询和排障知识可能属于企业内部资产。
@@ -90,7 +94,7 @@ Plugin archive 使用 tar/tar.gz；所有归档来源统一落到同一安装目
 ```json
 {
   "manifestVersion": 1,
-  "pluginApiVersion": 33,
+  "pluginApiVersion": 34,
   "id": "sample",
   "version": "1.2.0",
   "requiresDoctor": ">=0.2.16",

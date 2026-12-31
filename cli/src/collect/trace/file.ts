@@ -1,3 +1,4 @@
+import { aggregateEvidence } from "../outcome";
 import { chmodSync, copyFileSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
@@ -51,15 +52,23 @@ export async function runFileTrace(file: string, context: CommandContext): Promi
   }
   writeFileSync(join(dir, TRACE_FILES.spans), records.map(record => JSON.stringify(record)).join("\n") + "\n", { mode: 0o600 });
   const startedAt = new Date().toISOString();
+  const collection: import("./snapshot").TraceCollection = {
+    scope: "trace", source: "jaeger",
+    coverage: { status: "complete", observed: records.length, truncated: false, missingParents: [] },
+  };
   let projected = false;
   let reason: string | undefined;
   try {
-    await exportTraceSnapshot(dir, traceId, { scope: "trace", complete: true }, contributions);
+    await exportTraceSnapshot(dir, traceId, collection, contributions);
     projected = true;
   } catch (error) {
     reason = error instanceof Error ? error.message : String(error);
   }
-  const status = projected ? CommandStatus.Ok : CommandStatus.Partial;
+  const gap = collection.coverage.status === "partial";
+  if (gap) reason ??= "Trace 覆盖不完整";
+  bundle.record({ id: "file-import", title: "本地 Jaeger 文件导入", status: gap ? "partial" : "collected", reason });
+  bundle.record({ id: "analysis", title: "离线证据投影", status: projected ? "collected" : "failed", reason });
+  const status = aggregateEvidence(bundle.getItems());
   bundle.addStep({ id: "file-import", title: "本地 Jaeger 文件导入", risk: "observe", status: "ok",
     output: `trace_id=${traceId} spans=${records.length} file=${basename(path)}` });
   bundle.addStep({ id: "analysis", title: "离线 tree / node 证据投影", risk: "observe",
@@ -72,7 +81,7 @@ export async function runFileTrace(file: string, context: CommandContext): Promi
     steps: [`| file-import | ok | |`, `| analysis | ${projected ? "ok" : "failed"} | ${reason ?? ""} |`] }));
   bundle.writeCollection({
     doctorVersion: DOCTOR_CLI_VERSION,
-    target: { trace_id: traceId, input_id: traceId, scope: "trace", resolved_as: "local_file" },
+    target: { trace_id: traceId, input_id: traceId, scope: "trace", resolved_as: "local_file", coverage: collection.coverage },
     files: { ...(projected ? TRACE_FILES : { spans: TRACE_FILES.spans }), source: originalName },
     inspectionFacts: {}, params: { input: "file", source_name: basename(path), analysis_plugin: context.pluginIdentity ?? null },
     startedAt, finishedAt: new Date().toISOString(),

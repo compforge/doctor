@@ -79,8 +79,8 @@ export function detectDataEvidenceGaps(
       if (item.status !== "collected") missingEvidence.push(`${service} ${item.identity.kind}:${item.identity.value} ${item.status === "failed" ? "查询失败" : "未采集"}：${item.reason}`);
       const sources = item.status === "collected" ? item.result.sources : item.sources;
       for (const source of sources ?? []) {
-        if (source.status === "failed" || source.status === "not_collected") {
-          missingEvidence.push(`${service} ${source.source} ${source.status === "failed" ? "查询失败" : "未采集"}：${source.reason}`);
+        if (source.status === "failed" || source.status === "unavailable" || source.status === "partial") {
+          missingEvidence.push(`${service} ${source.source} ${source.status === "failed" ? "查询失败" : source.status === "partial" ? "部分采集" : "未采集"}：${source.reason}`);
         }
       }
     }

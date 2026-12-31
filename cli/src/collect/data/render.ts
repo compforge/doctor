@@ -48,14 +48,14 @@ function capabilityFacts(results: readonly CollectedDataInspectResult[]): string
 }
 
 function sourceRows(diagnosis: DataDiagnosis): string[][] {
-  const labels = { collected: "成功取得", not_found: "确认不存在", failed: "查询失败", not_collected: "未采集" };
+  const labels = { collected: "成功取得", not_found: "确认不存在", failed: "查询失败", unavailable: "未采集", partial: "部分采集", unnecessary: "无需采集" };
   return diagnosis.evidence.facts.capabilityResults.flatMap(item => {
     const sources = item.status === "collected" ? item.result.sources : item.sources;
     if (!sources?.length && item.status !== "collected") return [[item.service, "inspect", item.identity.value,
       item.status === "failed" ? "查询失败" : "未采集", item.reason]];
     return (sources ?? []).map(source => [item.service, source.source, source.subject?.value ?? "—", labels[source.status],
       source.status === "failed" ? [source.errorKind, source.reason].filter(Boolean).join(": ")
-        : source.status === "not_collected" ? source.reason : "—"]);
+        : "reason" in source ? source.reason : "—"]);
   });
 }
 

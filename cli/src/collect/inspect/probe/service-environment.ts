@@ -29,7 +29,7 @@ export function makeServiceConfigProbe(
     evaluate: (facts) => targetFromFacts(facts, target)
       ? PROBE_RUNNABLE
       : probeUnavailable(`${target.service}/${target.workload}/${target.deployment} 不在 Inspect 确认的采集目标中`),
-    onUnavailable: (ctx, reason) => ctx.bundle.addResult({
+    onUnavailable: (ctx, reason) => ctx.bundle.record({
       id,
       title: `${target.service}/${target.deployment} Env 配置`,
       risk: "observe",
@@ -52,11 +52,11 @@ export function makeServiceConfigProbe(
         container: target.container,
         values: resolved.values,
       };
-      ctx.bundle.addResult({
+      ctx.bundle.record({
         id,
         title: `${target.service}/${target.deployment} Env 配置`,
         risk: "observe",
-        status: resolved.missing.length ? "unavailable" : "ok",
+        status: !resolved.missing.length ? "collected" : Object.keys(resolved.values).length ? "partial" : "unavailable",
         reason: resolved.missing.length ? resolved.missing.join("；") : undefined,
         output: JSON.stringify(observation, null, 2),
         ext: "json",

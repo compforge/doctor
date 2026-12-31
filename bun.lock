@@ -14,10 +14,10 @@
         "@compforge/agent-observation": "0.2.0",
         "@compforge/doctor-plugin": "workspace:*",
         "@compforge/harness-common": "0.14.0",
-        "@compforge/harness-toolbox": "0.26.0",
+        "@compforge/harness-toolbox": "0.27.0",
         "@compforge/perf-harness": "0.15.4",
         "@compforge/spec-case": "0.0.8",
-        "@compforge/trace-harness": "0.5.0",
+        "@compforge/trace-harness": "0.6.0",
         "@compforge/ts-stdx": "0.5.0",
         "@earendil-works/pi-ai": "1.12.0",
         "@earendil-works/pi-coding-agent": "1.12.0",
@@ -65,9 +65,9 @@
       },
       "dependencies": {
         "@compforge/harness-common": "0.14.0",
-        "@compforge/harness-toolbox": "0.26.0",
+        "@compforge/harness-toolbox": "0.27.0",
         "@compforge/spec-case": "0.0.8",
-        "@compforge/trace-harness": "0.5.0",
+        "@compforge/trace-harness": "0.6.0",
       },
       "devDependencies": {
         "@types/bun": "latest",
@@ -150,13 +150,13 @@
 
     "@compforge/harness-common": ["@compforge/harness-common@0.14.0", "", {}, "sha512-TTO7GDEtwy2MK0EcVx5J5gDeEFnm+EDvMUDiZRzKIk7o9pjRpyFt+4QP0hDfMY93zBMS3WPM6yPC5DGVb3SQdQ=="],
 
-    "@compforge/harness-toolbox": ["@compforge/harness-toolbox@0.26.0", "", { "dependencies": { "@aws-sdk/client-s3": "3.1133.0", "@aws-sdk/s3-request-presigner": "3.1133.0", "@compforge/harness-common": "^0.14.0", "@kubernetes/client-node": "1.4.0", "@opensearch-project/opensearch": "3.6.0", "@redis/client": "6.1.0", "@smithy/core": "3.34.1", "@smithy/node-http-handler": "4.12.1", "js-yaml": "4.3.2", "mysql2": "3.23.1", "node-fetch": "2.7.0", "race-signal": "2.0.2", "ufo": "1.6.4", "ws": "8.21.3" } }, "sha512-q8drrCz0t1Twc3c/Wvtzzva3+bT0MMnWNtR+HeJOAxP4FjMe3RhdPyFMUU+QwIzb4l4XUmeAStyDsDMIWKS8XA=="],
+    "@compforge/harness-toolbox": ["@compforge/harness-toolbox@0.27.0", "", { "dependencies": { "@aws-sdk/client-s3": "3.1133.0", "@aws-sdk/s3-request-presigner": "3.1133.0", "@compforge/harness-common": "^0.14.0", "@kubernetes/client-node": "1.4.0", "@opensearch-project/opensearch": "3.6.0", "@redis/client": "6.1.0", "@smithy/core": "3.34.1", "@smithy/node-http-handler": "4.12.1", "js-yaml": "4.3.2", "mysql2": "3.23.1", "node-fetch": "2.7.0", "race-signal": "2.0.2", "ufo": "1.6.4", "ws": "8.21.3" } }, "sha512-xR4oFv9xVI8Cc4Z+YaoFYL56d1lbhROGRVdDdWvGDzTS7PXp5206uPkGVMZUE4pATrI/yAOquxV+RBZzWPDZ0A=="],
 
     "@compforge/perf-harness": ["@compforge/perf-harness@0.15.4", "", { "dependencies": { "@compforge/harness-common": "^0.10.0", "@compforge/harness-toolbox": "^0.14.11", "@compforge/spec-case": "^0.0.4" } }, "sha512-P5ecI1dxMnap4vkRHoXP5VdZ07YtysbIjrFmMXveq1ks7ozpf83UMVa8oQHTGOSmmsEY+m38oAVRWM6kELiuIw=="],
 
     "@compforge/spec-case": ["@compforge/spec-case@0.0.8", "", { "dependencies": { "typescript": ">=6.0.3 <7", "yaml": "^2.8.1" }, "bin": { "specgen": "dist/src/cli.js" } }, "sha512-vgk8Sp7I/bMnO6ufTlvjgogfmIWmn7PE9Bctr+vwL9sgya2ZGCnBiBT4Bev4WBZRFuEIPzaqM+K3U67COVPyfg=="],
 
-    "@compforge/trace-harness": ["@compforge/trace-harness@0.5.0", "", { "dependencies": { "@compforge/agent-common": "0.1.1", "@compforge/agent-observation": "0.2.0", "@compforge/harness-toolbox": "^0.26.0", "fflate": "0.8.3" } }, "sha512-YexmYd43X0DLKqIdnbEwkTT7gSMqYGijDbbKuVNCsrU2tpp9CJDaMwO30zSheboetqZSG6s7s6hwhtRzSZx3rg=="],
+    "@compforge/trace-harness": ["@compforge/trace-harness@0.6.0", "", { "dependencies": { "@compforge/agent-common": "0.1.1", "@compforge/agent-observation": "0.2.0", "@compforge/harness-toolbox": "^0.27.0", "fflate": "0.8.3" } }, "sha512-YH9DwqVR3dAyIlurtR3RHvCRARbCIOsH0iQCV+c69FZLdkj73br8qnuSy8KJdRnlJAwzyvJcGDeCLyLMoTDNqA=="],
 
     "@compforge/ts-stdx": ["@compforge/ts-stdx@0.5.0", "", {}, "sha512-WWtcwAKzuxTDmbElo+HI9iq32vV+D+G48sla4eRizWeNFAmcKdzgs6RlKTYzn5Vkn2FG6KahssCOKUL8Tbk0DQ=="],
 
